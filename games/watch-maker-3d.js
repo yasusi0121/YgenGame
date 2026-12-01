@@ -258,6 +258,58 @@ function makeDialTexture(THREE, clockId) {
     });
     ctx.font = '800 24px sans-serif'; ctx.fillStyle = '#27272A';
     ctx.fillText('QUARTZ', cx, 356);
+  } else if (clockId === 'bath-clock') {
+    // Compact pure white waterproof bath clock dial, no tick marks, clean upright numerals
+    ctx.fillStyle = '#FAF9F4'; ctx.fillRect(0, 0, 512, 512);
+    ctx.fillStyle = '#18181B'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '600 44px sans-serif';
+    ['1','2','3','4','5','6','7','8','9','10','11','12'].forEach((n, i) => {
+      const a = ((i + 1) * 30 - 90) * Math.PI / 180;
+      ctx.fillText(n, cx + Math.cos(a) * 198, cy + Math.sin(a) * 198);
+    });
+  } else if (clockId === 'wood-bare-clock') {
+    // Bare honey-oak vertical wood-grain dial with outer dots/squares & vintage stencil numerals
+    ctx.fillStyle = '#C6A45B'; ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 64; i++) {
+      const gx = (i / 64) * 512;
+      ctx.strokeStyle = i % 3 === 0 ? '#9D772F' : (i % 3 === 1 ? '#E1C681' : '#8A6624');
+      ctx.globalAlpha = 0.14 + (i % 4) * 0.05;
+      ctx.lineWidth = 3 + (i % 4) * 2.2;
+      ctx.beginPath();
+      ctx.moveTo(gx, 0);
+      ctx.bezierCurveTo(gx + (i % 2 ? 10 : -10), 170, gx + (i % 2 ? -8 : 8), 340, gx + 2, 512);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // Outer 60-minute dots & 5-minute tiny squares
+    for (let i = 0; i < 60; i++) {
+      const a = (i * 6 - 90) * Math.PI / 180;
+      const tx = cx + Math.cos(a) * 234;
+      const ty = cy + Math.sin(a) * 234;
+      ctx.fillStyle = '#18181B';
+      if (i % 5 === 0) {
+        ctx.fillRect(tx - 4.2, ty - 4.2, 8.4, 8.4);
+      } else {
+        ctx.beginPath(); ctx.arc(tx, ty, 2.4, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    // Bold vintage stencil serif numerals with thin vertical bridge slits
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '900 62px Georgia, serif';
+    ['1','2','3','4','5','6','7','8','9','10','11','12'].forEach((n, i) => {
+      const a = ((i + 1) * 30 - 90) * Math.PI / 180;
+      const nx = cx + Math.cos(a) * 182;
+      const ny = cy + Math.sin(a) * 182;
+      ctx.fillStyle = '#18181B';
+      ctx.fillText(n, nx, ny);
+      // Stencil bridge cut
+      ctx.fillStyle = '#C6A45B';
+      if (n.length === 2) {
+        ctx.fillRect(nx + 14, ny - 26, 4.5, 52);
+      } else {
+        ctx.fillRect(nx - 2.2, ny - 26, 4.5, 52);
+      }
+    });
   } else {
     // round-radio: clean white dial
     ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, 512, 512);
@@ -405,6 +457,20 @@ function build3DHands(THREE, parent, radius, clockId) {
     mCone.scale.set(1, 1, 0.35); mCone.position.y = radius * 0.38; minute.add(mCone);
     const sBar = new THREE.Mesh(new THREE.BoxGeometry(0.018, radius * 0.98, 0.018), grayMat);
     sBar.position.y = radius * 0.32; second.add(sBar);
+  } else if (clockId === 'bath-clock') {
+    // Rounded matte-black baton hands (no second hand) + tiny silver pin inside black cap
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.088, radius * 0.62, 0.028), darkMat);
+    hBar.position.y = radius * 0.25; hour.add(hBar);
+    const mBar = new THREE.Mesh(new THREE.BoxGeometry(0.068, radius * 0.88, 0.028), darkMat);
+    mBar.position.y = radius * 0.38; minute.add(mBar);
+    second.visible = false;
+  } else if (clockId === 'wood-bare-clock') {
+    // Bold black baton hands on bare wood dial (no second hand) + glossy black cap
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.105, radius * 0.64, 0.032), darkMat);
+    hBar.position.y = radius * 0.26; hour.add(hBar);
+    const mBar = new THREE.Mesh(new THREE.BoxGeometry(0.072, radius * 0.88, 0.032), darkMat);
+    mBar.position.y = radius * 0.38; minute.add(mBar);
+    second.visible = false;
   } else {
     const hMat = darkMat;
     const mMat = darkMat;
@@ -417,12 +483,21 @@ function build3DHands(THREE, parent, radius, clockId) {
     sBar.position.y = radius * 0.3; second.add(sBar);
   }
 
+  const capMat = (clockId === 'bath-clock' || clockId === 'wood-bare-clock')
+    ? darkMat
+    : ((clockId === 'cuckoo-white' || clockId === 'bead-watch') ? silMat : goldMat);
+  const capRadius = clockId === 'wood-bare-clock' ? 0.12 : 0.085;
   const cap = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.085, 0.085, 0.16, 16),
-    (clockId === 'cuckoo-white' || clockId === 'bead-watch') ? silMat : goldMat
+    new THREE.CylinderGeometry(capRadius, capRadius, 0.16, 16),
+    capMat
   );
   cap.rotation.x = Math.PI / 2; cap.position.z = 0.09;
   parent.add(cap);
+  if (clockId === 'bath-clock') {
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.175, 12), silMat);
+    pin.rotation.x = Math.PI / 2; pin.position.z = 0.092;
+    parent.add(pin);
+  }
 
   return { hour, minute, second };
 }
@@ -1257,6 +1332,157 @@ function buildCharmWatch3D(THREE, root, anim) {
   root.add(tipLeaf);
 }
 
+/** 12. Waterproof Bath Suction Clock — Compact white dial, domed clear plastic cover, and full-size rear suction cup */
+function buildBathClock3D(THREE, root, anim) {
+  const whiteCaseMat = new THREE.MeshStandardMaterial({ color: 0xF8FAFC, roughness: 0.35, metalness: 0.05 });
+  const clearWallMat = new THREE.MeshStandardMaterial({ color: 0xE2EAFF, transparent: true, opacity: 0.42, roughness: 0.08, metalness: 0.12 });
+  const domeMat = new THREE.MeshStandardMaterial({ color: 0xEEF4FF, transparent: true, opacity: 0.24, roughness: 0.05, metalness: 0.14, side: THREE.DoubleSide });
+  const gasketMat = new THREE.MeshStandardMaterial({ color: 0xCBD5E1, roughness: 0.72, metalness: 0.02 });
+  const suctionMat = new THREE.MeshStandardMaterial({ color: 0xF1F5F9, transparent: true, opacity: 0.72, roughness: 0.18, metalness: 0.04, side: THREE.DoubleSide });
+  const moduleMat = new THREE.MeshStandardMaterial({ color: 0x1F2024, roughness: 0.58, metalness: 0.08 });
+
+  // Compact cylindrical waterproof housing (matches standard quartz module size, radius 1.14)
+  const backDrum = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.08, 0.52, 40), whiteCaseMat);
+  backDrum.rotation.x = Math.PI / 2;
+  backDrum.position.z = -0.04;
+  root.add(backDrum);
+
+  // Clear outer plastic sleeve wrapping the compact housing
+  const clearSleeve = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.16, 0.56, 40, 1, true), clearWallMat);
+  clearSleeve.rotation.x = Math.PI / 2;
+  clearSleeve.position.z = 0.02;
+  root.add(clearSleeve);
+
+  // Internal compact black quartz module core + moving gears (revealed on explode!)
+  const qBox = new THREE.Mesh(new THREE.BoxGeometry(1.26, 1.26, 0.32), moduleMat);
+  qBox.position.z = -0.02;
+  addInternalGears(THREE, root, anim, 0, 0, 0.06, 0.92, [qBox]);
+
+  // White waterproof O-ring gasket around rim
+  const gasket = new THREE.Mesh(new THREE.TorusGeometry(1.10, 0.045, 10, 36), gasketMat);
+  gasket.position.z = 0.24;
+  root.add(gasket);
+  anim.explodeParts.push({ obj: gasket, baseZ: 0.24, expZ: 1.56 });
+
+  // Pure white compact dial
+  const dialMat = new THREE.MeshStandardMaterial({ map: makeDialTexture(THREE, 'bath-clock'), roughness: 0.62, transparent: true, opacity: 1 });
+  const dial = new THREE.Mesh(new THREE.CircleGeometry(1.06, 40), dialMat);
+  dial.position.z = 0.24;
+  root.add(dial);
+  anim.explodeParts.push({ obj: dial, baseZ: 0.24, expZ: 1.18, fadeMat: dialMat });
+
+  // Rounded matte-black 2-hand set (hour + minute only)
+  const handsGrp = new THREE.Group();
+  handsGrp.position.z = 0.26;
+  root.add(handsGrp);
+  anim.hands = build3DHands(THREE, handsGrp, 0.96, 'bath-clock');
+  anim.explodeParts.push({ obj: handsGrp, baseZ: 0.26, expZ: 1.62 });
+
+  // Bulging clear domed plastic bubble cover + double clear rim
+  const domeGrp = new THREE.Group();
+  domeGrp.position.z = 0.26;
+  const domeR = 1.64;
+  const domeTheta = 0.78; // rim radius = 1.64 * sin(0.78) ~= 1.15, bulge height ~= 0.48
+  const domeGeo = new THREE.SphereGeometry(domeR, 36, 20, 0, Math.PI * 2, 0, domeTheta);
+  const domeMesh = new THREE.Mesh(domeGeo, domeMat);
+  domeMesh.rotation.x = Math.PI / 2;
+  domeMesh.position.z = -domeR * Math.cos(domeTheta);
+  const rimRing = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.06, 14, 40), clearWallMat);
+  domeGrp.add(domeMesh, rimRing);
+  root.add(domeGrp);
+  anim.explodeParts.push({ obj: domeGrp, baseZ: 0.26, expZ: 2.15 });
+
+  // Full-size rear silicone suction cup (nearly as wide as the entire clock!)
+  const cupPts = [
+    new THREE.Vector2(0.02, 0.0),
+    new THREE.Vector2(0.28, 0.0),
+    new THREE.Vector2(0.24, -0.14),
+    new THREE.Vector2(0.46, -0.24),
+    new THREE.Vector2(0.84, -0.40),
+    new THREE.Vector2(1.08, -0.54),
+    new THREE.Vector2(1.12, -0.56),
+    new THREE.Vector2(1.06, -0.51),
+    new THREE.Vector2(0.74, -0.34),
+    new THREE.Vector2(0.32, -0.16),
+    new THREE.Vector2(0.02, -0.08)
+  ];
+  const cupGeo = new THREE.LatheGeometry(cupPts, 40);
+  const cupMesh = new THREE.Mesh(cupGeo, suctionMat);
+  cupMesh.rotation.x = Math.PI / 2;
+  cupMesh.position.z = -0.30;
+  root.add(cupMesh);
+  anim.explodeParts.push({ obj: cupMesh, baseZ: -0.30, expZ: -1.18 });
+}
+
+/** 13. Bare Wood-Grain Stencil Clock — Naked wooden dial (no glass!) + exposed black quartz movement box on back */
+function buildWoodBareClock3D(THREE, root, anim) {
+  const blackBoxMat = new THREE.MeshStandardMaterial({ color: 0x18181B, roughness: 0.56, metalness: 0.08 });
+  const darkRimMat = new THREE.MeshStandardMaterial({ color: 0x111114, roughness: 0.52, metalness: 0.12 });
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0xCBD5E1, metalness: 0.82, roughness: 0.24 });
+  const redWheelMat = new THREE.MeshStandardMaterial({ color: 0xDC2626, roughness: 0.42 });
+
+  // Exposed black quartz movement box on the back (almost as large as the compact wooden dial!)
+  const boxGrp = new THREE.Group();
+  boxGrp.position.z = -0.32;
+  const qBox = new THREE.Mesh(new THREE.BoxGeometry(1.48, 1.48, 0.52), blackBoxMat);
+  boxGrp.add(qBox);
+
+  // Rear battery compartment recess + AA battery + metal contacts
+  const bayFrame = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.12, 0.08), darkRimMat);
+  bayFrame.position.set(-0.32, -0.02, -0.25);
+  boxGrp.add(bayFrame);
+
+  const aaBody = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.21, 0.21, 0.92, 18),
+    new THREE.MeshStandardMaterial({ color: 0x2563EB, roughness: 0.35, metalness: 0.2 })
+  );
+  aaBody.position.set(-0.32, -0.04, -0.24);
+  const aaGoldTop = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.212, 0.212, 0.24, 18),
+    new THREE.MeshStandardMaterial({ color: 0xD97706, roughness: 0.3, metalness: 0.6 })
+  );
+  aaGoldTop.position.set(-0.32, 0.32, -0.24);
+  const aaNub = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.08, 12), metalMat);
+  aaNub.position.set(-0.32, 0.46, -0.24);
+  boxGrp.add(aaBody, aaGoldTop, aaNub);
+
+  // Rear time-setting knurled knob + top wall-hanger hook
+  const setWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.12, 20), redWheelMat);
+  setWheel.rotation.x = Math.PI / 2;
+  setWheel.position.set(0.36, -0.24, -0.28);
+  const hangerPlate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.06), metalMat);
+  hangerPlate.position.set(0.0, 0.78, -0.18);
+  const hangerHole = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.08, 14), darkRimMat);
+  hangerHole.rotation.x = Math.PI / 2;
+  hangerHole.position.set(0.0, 0.80, -0.18);
+  boxGrp.add(setWheel, hangerPlate, hangerHole);
+
+  root.add(boxGrp);
+  anim.explodeParts.push({ obj: boxGrp, baseZ: -0.32, expZ: -1.12 });
+
+  // Internal gears revealed between the exposed black box and the naked wooden dial
+  addInternalGears(THREE, root, anim, 0, 0, -0.02, 0.96);
+
+  // Naked compact wooden dial disc (NO glass cover! Thin black outer rim + wood-grain stencil face)
+  const dialGrp = new THREE.Group();
+  dialGrp.position.z = 0.08;
+  const discRim = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.18, 0.10, 44), darkRimMat);
+  discRim.rotation.x = Math.PI / 2;
+  const dialMat = new THREE.MeshStandardMaterial({ map: makeDialTexture(THREE, 'wood-bare-clock'), roughness: 0.68, transparent: true, opacity: 1 });
+  const dialFace = new THREE.Mesh(new THREE.CircleGeometry(1.14, 44), dialMat);
+  dialFace.position.z = 0.055;
+  dialGrp.add(discRim, dialFace);
+  root.add(dialGrp);
+  anim.explodeParts.push({ obj: dialGrp, baseZ: 0.08, expZ: 1.05, fadeMat: dialMat });
+
+  // Exposed black baton hands directly on top of the bare wooden dial (no glass!)
+  const handsGrp = new THREE.Group();
+  handsGrp.position.z = 0.15;
+  root.add(handsGrp);
+  anim.hands = build3DHands(THREE, handsGrp, 1.02, 'wood-bare-clock');
+  anim.explodeParts.push({ obj: handsGrp, baseZ: 0.15, expZ: 1.68 });
+}
+
 /**
  * Interactive True-3D Watch Viewer mounted inside WatchMakerGame on completion.
  */
@@ -1379,9 +1605,11 @@ export class WatchMaker3DViewer {
       'pendulum-clock': buildPendulumClock3D,
       'vintage-gold':   buildVintageGold3D,
       'round-radio':    buildRoundRadio3D,
-      'apple-watch':    buildAppleWatch3D,
-      'bead-watch':     buildBeadWatch3D,
-      'charm-watch':    buildCharmWatch3D
+      'apple-watch':     buildAppleWatch3D,
+      'bead-watch':      buildBeadWatch3D,
+      'charm-watch':     buildCharmWatch3D,
+      'bath-clock':      buildBathClock3D,
+      'wood-bare-clock': buildWoodBareClock3D
     };
     const fn = builders[clockId] || buildRoundRadio3D;
     fn(this.THREE, holder, anim);

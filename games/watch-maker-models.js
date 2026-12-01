@@ -1022,6 +1022,223 @@ export const CLOCK_MODELS = [
         { id: 'goldLeaf',  label: 'ゴールドリーフ', ruby: 'はっぱチャーム',   kind: 'charm-gold-leaf',  x: 310, y: 326, r: 46, thumbBox: '-34 -54 74 116',  req: 'blueBeads', phase: 'face' }
       ];
     }
+  },
+
+  /* =========================================================================
+     12. Waterproof Bath Suction Clock — Compact white dial matching standard
+         quartz module size, rounded black baton hands (no second hand),
+         domed clear plastic bubble cover, and full-size rear suction cup!
+     ========================================================================= */
+  {
+    id: 'bath-clock',
+    name: 'おふろ ぼうすい とけい',
+    mechLabel: 'ぼうすい クォーツ ＋ きゅうばん',
+    handStyle: 'bath-clock',
+    handScale: 0.78,
+    hasSecond: false,
+    animType: 'quartz-step',
+    dialCenter: { x: 280, y: 196, r: 84 },
+    thumbSvg: `
+      <svg viewBox="0 0 64 64" fill="none">
+        <!-- Rear translucent suction cup rim peeking behind -->
+        <circle cx="32" cy="34" r="22" fill="rgba(203,213,225,0.45)" stroke="#CBD5E1" stroke-width="1.5"/>
+        <!-- Clear domed plastic outer ring -->
+        <circle cx="32" cy="32" r="20.5" fill="#E8ECF8" stroke="#94A3B8" stroke-width="2.2"/>
+        <!-- Pure white compact dial -->
+        <circle cx="32" cy="32" r="17.5" fill="#FAF9F5"/>
+        <!-- Minimalist hour dots representing clean numerals -->
+        <circle cx="32" cy="18.5" r="1.3" fill="#18181B"/>
+        <circle cx="45.5" cy="32" r="1.3" fill="#18181B"/>
+        <circle cx="32" cy="45.5" r="1.3" fill="#18181B"/>
+        <circle cx="18.5" cy="32" r="1.3" fill="#18181B"/>
+        <!-- Black rounded baton hands (2 hands only) -->
+        <line x1="32" y1="32" x2="25" y2="25" stroke="#18181B" stroke-width="2.6" stroke-linecap="round"/>
+        <line x1="32" y1="32" x2="32" y2="20" stroke="#18181B" stroke-width="2.1" stroke-linecap="round"/>
+        <circle cx="32" cy="32" r="2.6" fill="#18181B"/>
+        <circle cx="32" cy="32" r="1" fill="#F8FAFC"/>
+        <!-- Domed plastic glossy highlight arc -->
+        <path d="M 20 22 A 15 15 0 0 1 39 18" stroke="rgba(255,255,255,0.85)" stroke-width="2.8" stroke-linecap="round" fill="none"/>
+      </svg>
+    `,
+    renderCaseBg() {
+      return `
+        <!-- Translucent rear suction cup flange slightly visible behind case -->
+        <circle cx="280" cy="196" r="97" fill="rgba(226,232,240,0.28)" stroke="rgba(203,213,225,0.68)" stroke-width="3" stroke-dasharray="10 6"/>
+        <!-- Clear waterproof plastic outer housing rim (slight cool tint) -->
+        <circle cx="280" cy="196" r="94" fill="#DCE4F2" stroke="#94A3B8" stroke-width="3.5"/>
+        <circle cx="280" cy="196" r="89" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="2.2"/>
+        <circle cx="280" cy="196" r="85" fill="#E2E8F0"/>
+      `;
+    },
+    renderMovementPlate() {
+      return `
+        <!-- Standard compact quartz movement box nearly filling the compact dial diameter -->
+        <rect x="226" y="142" width="108" height="108" rx="10" fill="#27272A" stroke="#52525B" stroke-width="2.5"/>
+        <rect x="234" y="150" width="92" height="92" rx="6" fill="#3F3F46" opacity="0.45"/>
+        <circle cx="280" cy="196" r="46" fill="none" stroke="#71717A" stroke-width="1.4" stroke-dasharray="4 4"/>
+      `;
+    },
+    renderDialSvg() {
+      const nums = buildRadialNumbers(0, 0, 66, ['1','2','3','4','5','6','7','8','9','10','11','12'], 16, '#18181B', '600', 'sans-serif');
+      return `
+        <circle cx="0" cy="0" r="83" fill="#FAF9F4" stroke="#E2E8F0" stroke-width="2"/>
+        ${nums}
+        <circle cx="0" cy="0" r="5" fill="#18181B"/>
+        <circle cx="0" cy="0" r="2" fill="#E2E8F0"/>
+      `;
+    },
+    renderGlassSvg() {
+      // Domed clear plastic bubble cover with double clear wall rim & curved specular arcs
+      return `
+        <circle cx="0" cy="0" r="91" fill="rgba(224,234,255,0.14)" stroke="rgba(199,210,254,0.72)" stroke-width="5"/>
+        <circle cx="0" cy="0" r="85" fill="none" stroke="rgba(255,255,255,0.68)" stroke-width="2.5"/>
+        <path d="M -56 -44 A 70 70 0 0 1 40 -58" stroke="rgba(255,255,255,0.72)" stroke-width="8" stroke-linecap="round" fill="none"/>
+        <path d="M -38 -26 A 46 46 0 0 1 16 -42" stroke="rgba(255,255,255,0.34)" stroke-width="4" stroke-linecap="round" fill="none"/>
+        <path d="M 32 58 A 66 66 0 0 1 60 28" stroke="rgba(255,255,255,0.42)" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+      `;
+    },
+    getMechParts() {
+      return [
+        { id: 'battery', label: 'でんち',       ruby: 'AA 1.5V',    kind: 'battery',      x: 254, y: 218, r: 21, thumbBox: '-30 -30 60 60', req: null,      phase: 'mech' },
+        { id: 'quartz',  label: 'クォーツIC',   ruby: 'すいしょう', kind: 'quartz-ic',    x: 254, y: 170, r: 21, thumbBox: '-36 -26 72 52', req: 'battery', phase: 'mech' },
+        { id: 'coil',    label: 'こいる',       ruby: 'モーター',   kind: 'motor-coil',   x: 306, y: 218, r: 21, thumbBox: '-36 -24 72 48', req: 'quartz',  phase: 'mech' },
+        { id: 'center',  label: 'にばんしゃ',   ruby: '二番車',     kind: 'wheel-gold',   x: 280, y: 196, r: 24, thumbBox: '-36 -36 72 72', req: 'coil',    speed: -0.9, phase: 'mech' },
+        { id: 'third',   label: 'さんばんしゃ', ruby: '三番車',     kind: 'wheel-silver', x: 310, y: 172, r: 18, thumbBox: '-28 -28 56 56', req: 'center',  speed: 1.6, phase: 'mech' }
+      ];
+    },
+    getFaceParts(prevReq = null) {
+      return [
+        { id: 'dial',    label: 'しろい もじばん',   kind: 'custom-dial',  x: 280, y: 196, r: 84, thumbBox: '-90 -90 180 180', req: prevReq,  phase: 'face' },
+        { id: 'hour',    label: 'たんしん',         kind: 'hand-hour',    x: 280, y: 196, r: 34, thumbBox: '-22 -64 44 76',   req: 'dial',   initAngle: 318, phase: 'face' },
+        { id: 'minute',  label: 'ちょうしん',       kind: 'hand-minute',  x: 280, y: 196, r: 44, thumbBox: '-22 -84 44 96',   req: 'hour',   initAngle: 270, phase: 'face' },
+        { id: 'glass',   label: 'とうめいドーム',   ruby: 'ぷっくりカバー', kind: 'custom-glass', x: 280, y: 196, r: 91, thumbBox: '-98 -98 196 196', req: 'minute', phase: 'face' },
+        { id: 'suction', label: 'おおきな きゅうばん', ruby: 'おふろピタッ', kind: 'bath-suction', x: 280, y: 196, r: 95, thumbBox: '-102 -102 204 204', req: 'glass', phase: 'face' }
+      ];
+    }
+  },
+
+  /* =========================================================================
+     13. Bare Wood-Grain Stencil Clock — Compact naked wood-grain dial (no
+         glass cover!) with bold black vintage stencil numerals, fine outer
+         minute dots/squares, and exposed black quartz movement box on back!
+     ========================================================================= */
+  {
+    id: 'wood-bare-clock',
+    name: 'きめ むきだし とけい',
+    mechLabel: 'クォーツ はこ むきだし',
+    handStyle: 'wood-bare-clock',
+    handScale: 0.80,
+    hasSecond: false,
+    animType: 'quartz-step',
+    dialCenter: { x: 280, y: 196, r: 86 },
+    thumbSvg: `
+      <svg viewBox="0 0 64 64" fill="none">
+        <!-- Exposed black quartz box corners peeking slightly behind compact wood disc -->
+        <rect x="13" y="13" width="38" height="38" rx="4" fill="#18181B"/>
+        <!-- Naked warm honey-oak wood dial with thin black rim -->
+        <circle cx="32" cy="32" r="22" fill="#C6A45B" stroke="#18181B" stroke-width="2.4"/>
+        <!-- Vertical wood grain lines -->
+        <line x1="22" y1="13" x2="22" y2="51" stroke="#A17B34" stroke-width="1.3" opacity="0.55"/>
+        <line x1="28" y1="11" x2="28" y2="53" stroke="#DFC37E" stroke-width="1.5" opacity="0.5"/>
+        <line x1="36" y1="11" x2="36" y2="53" stroke="#9A742E" stroke-width="1.4" opacity="0.5"/>
+        <line x1="42" y1="13" x2="42" y2="51" stroke="#DFC37E" stroke-width="1.2" opacity="0.45"/>
+        <!-- Bold stencil cardinal marks -->
+        <text x="32" y="19" text-anchor="middle" font-size="7.5" font-weight="900" fill="#18181B" font-family="Georgia, serif">12</text>
+        <text x="46" y="34.5" text-anchor="middle" font-size="7.5" font-weight="900" fill="#18181B" font-family="Georgia, serif">3</text>
+        <text x="32" y="50" text-anchor="middle" font-size="7.5" font-weight="900" fill="#18181B" font-family="Georgia, serif">6</text>
+        <text x="18" y="34.5" text-anchor="middle" font-size="7.5" font-weight="900" fill="#18181B" font-family="Georgia, serif">9</text>
+        <!-- Exposed black hands & glossy center cap -->
+        <line x1="32" y1="32" x2="22" y2="39" stroke="#18181B" stroke-width="3" stroke-linecap="round"/>
+        <line x1="32" y1="32" x2="18" y2="41" stroke="#18181B" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="32" cy="32" r="3.4" fill="#18181B"/>
+      </svg>
+    `,
+    renderCaseBg() {
+      return `
+        <!-- Exposed black quartz movement box peeking right behind the compact naked dial -->
+        <rect x="216" y="132" width="128" height="128" rx="9" fill="#18181B" stroke="#3F3F46" stroke-width="3"/>
+        <!-- Thin black edge of the naked wooden dial plate -->
+        <circle cx="280" cy="196" r="89" fill="#18181B" stroke="#27272A" stroke-width="2.5"/>
+      `;
+    },
+    renderMovementPlate() {
+      return `
+        <!-- Exposed black quartz module interior -->
+        <rect x="224" y="140" width="112" height="112" rx="7" fill="#27272A" stroke="#52525B" stroke-width="2.4"/>
+        <rect x="234" y="150" width="92" height="92" rx="5" fill="#18181B" opacity="0.65"/>
+        <circle cx="280" cy="196" r="44" fill="none" stroke="#52525B" stroke-width="1.4" stroke-dasharray="4 4"/>
+      `;
+    },
+    renderDialSvg() {
+      // Fine 60-minute dots + 5-minute tiny squares along the outer rim
+      let ticks = '';
+      for (let i = 0; i < 60; i++) {
+        const a = (i * 6 - 90) * Math.PI / 180;
+        const x = Math.cos(a) * 78.5;
+        const y = Math.sin(a) * 78.5;
+        if (i % 5 === 0) {
+          ticks += `<rect x="${(x - 1.5).toFixed(1)}" y="${(y - 1.5).toFixed(1)}" width="3" height="3" fill="#18181B"/>`;
+        } else {
+          ticks += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="0.9" fill="#27272A"/>`;
+        }
+      }
+      // Vertical honey-oak wood grain bands clipped to circular dial
+      const grainX = [-72,-60,-48,-38,-26,-16,-6,4,15,27,37,49,61,72];
+      const grainLines = grainX.map((gx, idx) => {
+        const col = idx % 3 === 0 ? '#A57E36' : (idx % 3 === 1 ? '#DEC27B' : '#8F6A28');
+        const w = idx % 2 === 0 ? 5.5 : 3.2;
+        const op = idx % 2 === 0 ? 0.34 : 0.24;
+        return `<path d="M ${gx} -88 Q ${gx + (idx % 2 ? 3 : -3)} 0 ${gx} 88" stroke="${col}" stroke-width="${w}" opacity="${op}" fill="none"/>`;
+      }).join('');
+
+      // Bold vintage stencil numerals (serif bold + narrow vertical wood-colored stencil bridge slits)
+      const labels = ['1','2','3','4','5','6','7','8','9','10','11','12'];
+      const nums = labels.map((lbl, i) => {
+        const a = ((i + 1) * 30 - 90) * Math.PI / 180;
+        const x = Math.cos(a) * 61.5;
+        const y = Math.sin(a) * 61.5 + 7;
+        const slitX = lbl.length === 2 ? x + 5.5 : x;
+        return `
+          <text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="21" font-weight="900" fill="#18181B" font-family="Georgia, 'Times New Roman', serif">${lbl}</text>
+          <line x1="${slitX.toFixed(1)}" y1="${(y - 15).toFixed(1)}" x2="${slitX.toFixed(1)}" y2="${(y + 1).toFixed(1)}" stroke="#C6A45B" stroke-width="1.7"/>
+        `;
+      }).join('');
+
+      return `
+        <defs>
+          <clipPath id="wood-bare-clip"><circle cx="0" cy="0" r="84"/></clipPath>
+        </defs>
+        <circle cx="0" cy="0" r="85.5" fill="#C6A45B" stroke="#18181B" stroke-width="3.2"/>
+        <g clip-path="url(#wood-bare-clip)">
+          ${grainLines}
+        </g>
+        ${ticks}
+        ${nums}
+        <circle cx="0" cy="0" r="5" fill="#18181B"/>
+      `;
+    },
+    renderGlassSvg() {
+      // Naked wooden dial — intentionally NO glass cover!
+      return '';
+    },
+    getMechParts() {
+      return [
+        { id: 'battery', label: 'たん3でんち',  ruby: 'AA 1.5V',    kind: 'battery',      x: 254, y: 218, r: 21, thumbBox: '-30 -30 60 60', req: null,      phase: 'mech' },
+        { id: 'quartz',  label: 'クォーツIC',   ruby: 'すいしょう', kind: 'quartz-ic',    x: 254, y: 170, r: 21, thumbBox: '-36 -26 72 52', req: 'battery', phase: 'mech' },
+        { id: 'coil',    label: 'こいる',       ruby: 'モーター',   kind: 'motor-coil',   x: 306, y: 218, r: 21, thumbBox: '-36 -24 72 48', req: 'quartz',  phase: 'mech' },
+        { id: 'center',  label: 'にばんしゃ',   ruby: '二番車',     kind: 'wheel-gold',   x: 280, y: 196, r: 24, thumbBox: '-36 -36 72 72', req: 'coil',    speed: -0.9, phase: 'mech' },
+        { id: 'third',   label: 'さんばんしゃ', ruby: '三番車',     kind: 'wheel-silver', x: 310, y: 172, r: 18, thumbBox: '-28 -28 56 56', req: 'center',  speed: 1.6, phase: 'mech' }
+      ];
+    },
+    getFaceParts(prevReq = null) {
+      // Naked wood dial: NO glass cover, finishes with glossy black center nut cap!
+      return [
+        { id: 'dial',      label: 'きめ もじばん',   ruby: 'ガラスなし', kind: 'custom-dial', x: 280, y: 196, r: 86, thumbBox: '-92 -92 184 184', req: prevReq, phase: 'face' },
+        { id: 'hour',      label: 'たんしん',        kind: 'hand-hour',    x: 280, y: 196, r: 34, thumbBox: '-22 -64 44 76',   req: 'dial',  initAngle: 236, phase: 'face' },
+        { id: 'minute',    label: 'ちょうしん',      kind: 'hand-minute',  x: 280, y: 196, r: 44, thumbBox: '-22 -84 44 96',   req: 'hour',  initAngle: 242, phase: 'face' },
+        { id: 'centerCap', label: 'くろキャップ',    ruby: 'はだか仕上げ', kind: 'bare-cap',    x: 280, y: 196, r: 16, thumbBox: '-20 -20 40 40',   req: 'minute', phase: 'face' }
+      ];
+    }
   }
 ];
 

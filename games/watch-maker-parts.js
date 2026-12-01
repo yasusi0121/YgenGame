@@ -589,6 +589,24 @@ export function renderMechPartSvg(kind, r = 34) {
         </g>
       `;
     }
+    case 'bath-suction': {
+      // Translucent silicone suction cup as large as the bath clock body
+      return `
+        <circle cx="0" cy="0" r="${r}" fill="rgba(241,245,249,0.52)" stroke="#CBD5E1" stroke-width="3.2"/>
+        <circle cx="0" cy="0" r="${(r * 0.84).toFixed(1)}" fill="rgba(226,232,240,0.28)" stroke="#E2E8F0" stroke-width="2" stroke-dasharray="6 4"/>
+        <circle cx="0" cy="0" r="${(r * 0.36).toFixed(1)}" fill="rgba(203,213,225,0.45)" stroke="#94A3B8" stroke-width="2.2"/>
+        <path d="M ${(-r * 0.58).toFixed(1)} ${(-r * 0.42).toFixed(1)} A ${(r * 0.72).toFixed(1)} ${(r * 0.72).toFixed(1)} 0 0 1 ${(r * 0.42).toFixed(1)} ${(-r * 0.58).toFixed(1)}"
+          fill="none" stroke="rgba(255,255,255,0.78)" stroke-width="5" stroke-linecap="round"/>
+      `;
+    }
+    case 'bare-cap': {
+      // Glossy black center nut cap for the bare wooden dial clock (IMG_3344)
+      return `
+        <circle cx="0" cy="0" r="10.5" fill="#18181B" stroke="#3F3F46" stroke-width="1.8"/>
+        <circle cx="-2.8" cy="-2.8" r="3.2" fill="rgba(255,255,255,0.34)"/>
+        <circle cx="0" cy="0" r="3" fill="#27272A"/>
+      `;
+    }
     default:
       return '';
   }
@@ -737,6 +755,32 @@ export function renderClockHandSvg(handStyle, role, scale = 1) {
       return `
         <line x1="0" y1="16" x2="0" y2="${(-76 * s).toFixed(1)}" stroke="#64748B" stroke-width="1.8" stroke-linecap="round"/>
         <circle cx="0" cy="0" r="4" fill="#94A3B8" stroke="#334155" stroke-width="1.4"/>
+      `;
+
+    case 'bath-clock': // Clean rounded matte-black baton hands w/ black hub + tiny silver center pin (no second hand)
+      if (role === 'hour') {
+        return `
+          <rect x="-4.2" y="${(-52 * s).toFixed(1)}" width="8.4" height="${(60 * s).toFixed(1)}" rx="4.2" fill="#18181B"/>
+          <circle cx="0" cy="0" r="8.2" fill="#18181B"/>
+          <circle cx="0" cy="0" r="2.6" fill="#E2E8F0"/>
+        `;
+      }
+      return `
+        <rect x="-3.4" y="${(-76 * s).toFixed(1)}" width="6.8" height="${(84 * s).toFixed(1)}" rx="3.4" fill="#18181B"/>
+        <circle cx="0" cy="0" r="7.2" fill="#18181B"/>
+        <circle cx="0" cy="0" r="2.6" fill="#F1F5F9"/>
+      `;
+
+    case 'wood-bare-clock': // Bold black baton hands on bare wood dial w/ glossy black center cap (no second hand)
+      if (role === 'hour') {
+        return `
+          <rect x="-4.8" y="${(-54 * s).toFixed(1)}" width="9.6" height="${(62 * s).toFixed(1)}" rx="3.2" fill="#18181B"/>
+          <circle cx="0" cy="0" r="8.5" fill="#18181B"/>
+        `;
+      }
+      return `
+        <rect x="-3.4" y="${(-76 * s).toFixed(1)}" width="6.8" height="${(84 * s).toFixed(1)}" rx="2.6" fill="#18181B"/>
+        <circle cx="0" cy="0" r="7.5" fill="#18181B"/>
       `;
 
     case 'round-radio': // Sleek tapered charcoal hands w/ rear counterweights
