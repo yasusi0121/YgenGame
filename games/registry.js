@@ -652,6 +652,44 @@ export const GAME_REGISTRY = [
     load: (v) => loadMod('./register-lab.js', v)
   },
   {
+    id: 'ar-clock-lab',
+    title: 'AR かべかけ とけい',
+    sub: 'AR CLOCK LAB',
+    desc: 'おへやの かべに はぐるまどけいを かざって うごかそう！',
+    badge: 'AR NEW!',
+    cta: 'あそぶ',
+    bg: '#266867',
+    shadow: '#184746',
+    available: true,
+    iconSvg: `
+      <svg width="96" height="96" viewBox="0 0 96 96" fill="none">
+        <!-- AR Viewfinder Corners -->
+        <path d="M10 24 V14 Q10 10 14 10 H24" stroke="#6EE7B7" stroke-width="4" stroke-linecap="round"/>
+        <path d="M72 10 H82 Q86 10 86 14 V24" stroke="#6EE7B7" stroke-width="4" stroke-linecap="round"/>
+        <path d="M10 72 V82 Q10 86 14 86 H24" stroke="#6EE7B7" stroke-width="4" stroke-linecap="round"/>
+        <path d="M72 86 H82 Q86 86 86 82 V72" stroke="#6EE7B7" stroke-width="4" stroke-linecap="round"/>
+        <!-- Pendulum -->
+        <line x1="48" y1="62" x2="54" y2="78" stroke="#E8B84B" stroke-width="3.5" stroke-linecap="round"/>
+        <circle cx="55" cy="79" r="6" fill="#F7C948"/>
+        <!-- Matte Wall Clock Case -->
+        <rect x="24" y="18" width="48" height="54" rx="24" fill="#6B381C"/>
+        <rect x="24" y="15" width="48" height="53" rx="24" fill="#94522D"/>
+        <circle cx="48" cy="42" r="21" fill="#E8B84B"/>
+        <circle cx="48" cy="42" r="17.5" fill="#FAF3E3"/>
+        <!-- Exposed Matte Gears -->
+        <circle cx="43" cy="44" r="7.5" fill="#F7C948"/>
+        <circle cx="43" cy="44" r="2.6" fill="#FFF4CC"/>
+        <circle cx="55" cy="38" r="5.8" fill="#5CD68D"/>
+        <circle cx="55" cy="38" r="2.2" fill="#DCFCE7"/>
+        <!-- Hands -->
+        <line x1="48" y1="42" x2="48" y2="30" stroke="#4A2C1A" stroke-width="3" stroke-linecap="round"/>
+        <line x1="48" y1="42" x2="56" y2="42" stroke="#F05A5B" stroke-width="2.5" stroke-linecap="round"/>
+        <circle cx="48" cy="42" r="2.8" fill="#E8B84B"/>
+      </svg>
+    `,
+    load: (v) => loadMod('./ar-clock-lab.js', v)
+  },
+  {
     id: 'coming-next',
     title: 'つぎの あそび',
     sub: 'COMING SOON',
