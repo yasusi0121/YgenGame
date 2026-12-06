@@ -18,6 +18,10 @@ const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
 const CAMERA_VFOV_RAD = 58 * DEG;
 
+// Lightweight optical-flow visual tracker grid (64x48 = 3072 pixels, <0.3ms/frame)
+const TRACK_W = 64;
+const TRACK_H = 48;
+
 /* ---------- Minimal Quaternion Math for iOS/iPadOS Spatial Anchoring ---------- */
 
 function quatMultiply(a, b) {
@@ -39,7 +43,7 @@ function quatNormalize(q) {
 }
 
 function quatNlerp(a, b, t) {
-  let dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+  const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
   const sign = dot < 0 ? -1 : 1;
   return quatNormalize([
     a[0] + (sign * b[0] - a[0]) * t,
@@ -55,10 +59,6 @@ function rotateVecByQuat(v, q) {
   return [res[0], res[1], res[2]];
 }
 
-/**
- * Standard W3C DeviceOrientation (Z-X'-Y'') -> World-space camera quaternion
- * matching Three.js DeviceOrientationControls for both portrait & landscape iPad.
- */
 function quatFromDeviceOrientation(alphaDeg, betaDeg, gammaDeg, screenAngleDeg) {
   const x = betaDeg * DEG;
   const y = alphaDeg * DEG;
@@ -68,7 +68,6 @@ function quatFromDeviceOrientation(alphaDeg, betaDeg, gammaDeg, screenAngleDeg) 
   const c2 = Math.cos(y / 2), s2 = Math.sin(y / 2);
   const c3 = Math.cos(z / 2), s3 = Math.sin(z / 2);
 
-  // Intrinsic YXZ Euler -> Quaternion
   const qEuler = [
     s1 * c2 * c3 + c1 * s2 * s3,
     c1 * s2 * c3 - s1 * c2 * s3,
@@ -76,9 +75,7 @@ function quatFromDeviceOrientation(alphaDeg, betaDeg, gammaDeg, screenAngleDeg) 
     c1 * c2 * c3 + s1 * s2 * s3
   ];
 
-  // -90 deg around X (camera looks out the back of the device)
   const qBack = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
-  // Compensate for iPad portrait/landscape screen rotation
   const halfOrient = -(screenAngleDeg * DEG) / 2;
   const qScreen = [0, 0, Math.sin(halfOrient), Math.cos(halfOrient)];
 
@@ -90,6 +87,93 @@ function getScreenAngle() {
     return window.screen.orientation.angle;
   }
   return typeof window.orientation === 'number' ? window.orientation : 0;
+}
+
+/* ---------- Real-Time Camera Visual Wall Tracker (No Sensor Permission Needed) ---------- */
+
+function estimateFrameShift(prev, curr, w, h) {
+  const padX = 12;
+  const padY = 10;
+  const maxR = 8;
+
+  // Coarse search (step 2) over center ROI
+  let bestOx = 0;
+  let bestOy = 0;
+  let bestSad = Infinity;
+  let secondSad = Infinity;
+
+  for (let oy = -maxR; oy <= maxR; oy += 2) {
+    for (let ox = -maxR; ox <= maxR; ox += 2) {
+      let sad = 0;
+      for (let y = padY; y < h - padY; y += 2) {
+        const rowPrev = y * w;
+        const rowCurr = (y + oy) * w + ox;
+        for (let x = padX; x < w - padX; x += 2) {
+          const d = prev[rowPrev + x] - curr[rowCurr + x];
+          sad += d < 0 ? -d : d;
+        }
+      }
+      if (sad < bestSad) {
+        secondSad = bestSad;
+        bestSad = sad;
+        bestOx = ox;
+        bestOy = oy;
+      } else if (sad < secondSad) {
+        secondSad = sad;
+      }
+    }
+  }
+
+  // Fine 1-pixel refinement around coarse best
+  let fineOx = bestOx;
+  let fineOy = bestOy;
+  let fineSad = Infinity;
+  const sadAt = (ox, oy) => {
+    let sad = 0;
+    for (let y = padY; y < h - padY; y += 1) {
+      const rowPrev = y * w;
+      const rowCurr = (y + oy) * w + ox;
+      for (let x = padX; x < w - padX; x += 2) {
+        const d = prev[rowPrev + x] - curr[rowCurr + x];
+        sad += d < 0 ? -d : d;
+      }
+    }
+    return sad;
+  };
+
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const ox = Math.max(-maxR, Math.min(maxR, bestOx + dx));
+      const oy = Math.max(-maxR, Math.min(maxR, bestOy + dy));
+      const s = sadAt(ox, oy);
+      if (s < fineSad) {
+        fineSad = s;
+        fineOx = ox;
+        fineOy = oy;
+      }
+    }
+  }
+
+  // Sub-pixel parabolic refinement along X and Y
+  let subX = fineOx;
+  let subY = fineOy;
+  if (fineOx > -maxR && fineOx < maxR) {
+    const sL = sadAt(fineOx - 1, fineOy);
+    const sR = sadAt(fineOx + 1, fineOy);
+    const denom = sL - 2 * fineSad + sR;
+    if (denom > 1) subX += Math.max(-0.5, Math.min(0.5, 0.5 * (sL - sR) / denom));
+  }
+  if (fineOy > -maxR && fineOy < maxR) {
+    const sU = sadAt(fineOx, fineOy - 1);
+    const sD = sadAt(fineOx, fineOy + 1);
+    const denom = sU - 2 * fineSad + sD;
+    if (denom > 1) subY += Math.max(-0.5, Math.min(0.5, 0.5 * (sU - sD) / denom));
+  }
+
+  // Confidence check: skip update if scene is completely featureless/occluded
+  const meanDiff = fineSad / (((h - 2 * padY) * (w - 2 * padX)) / 2);
+  const confident = meanDiff < 38 && (secondSad - bestSad > 60 || Math.hypot(subX, subY) < 0.6);
+  return { dx: subX, dy: subY, confident };
 }
 
 export default class ArClockLabGame {
@@ -106,7 +190,7 @@ export default class ArClockLabGame {
     this.hasQuickLook = supportsArQuickLook();
     this.exportingUsdz = false;
 
-    // AR camera & spatial anchor state
+    // AR camera & dual-engine spatial tracking state
     this.stream = null;
     this.cameraActive = false;
     this.cameraRequested = false;
@@ -116,6 +200,17 @@ export default class ArClockLabGame {
     this.anchorQuat = null;
     this.anchorOffsetX = 0;
     this.anchorOffsetY = 0;
+
+    // Camera optical-flow wall tracker (works without any sensor permission)
+    this.trackCanvas = document.createElement('canvas');
+    this.trackCanvas.width = TRACK_W;
+    this.trackCanvas.height = TRACK_H;
+    this.trackCtx = this.trackCanvas.getContext('2d', { willReadFrequently: true });
+    this.prevGray = null;
+    this.currGray = new Uint8Array(TRACK_W * TRACK_H);
+    this.visX = 0;
+    this.visY = 0;
+    this.visualTrackingLive = false;
 
     // Clock unpinned screen offset & scale
     this.clockX = 0;
@@ -153,7 +248,6 @@ export default class ArClockLabGame {
     this.pinchStart = null;
     this.activePointers = new Map();
 
-    // Cached DOM references
     this.els = {};
     this._onOrientation = this._handleOrientation.bind(this);
     this._onPointerMove = this._handlePointerMove.bind(this);
@@ -192,6 +286,7 @@ export default class ArClockLabGame {
   onPause() {
     this.paused = true;
     this.stopLoop();
+    this.prevGray = null;
     if (this.els.video && !this.els.video.paused) {
       try {
         this.els.video.pause();
@@ -201,6 +296,7 @@ export default class ArClockLabGame {
 
   onResume() {
     this.paused = false;
+    this.prevGray = null;
     if (this.els.video && this.cameraActive && this.stream) {
       this.els.video.play().catch(() => {});
     }
@@ -696,14 +792,15 @@ export default class ArClockLabGame {
   bindEvents() {
     const { root, camBtn, pinBtn, resetBtn, arkitBtn } = this.els;
 
-    // 1-tap simultaneous permission request (required for iOS/iPadOS DeviceOrientation)
+    // Request iOS Motion permission FIRST, then start camera so dialogs do not collide
     root.querySelector('.js-start-ar-btn').addEventListener('click', () => {
       this.sound.unlock();
       this.sound.playMenuSelect();
       this.started = true;
       if (this.els.startOverlay) this.els.startOverlay.style.display = 'none';
-      this.requestGyroPermission();
-      this.startCamera(true);
+      this.requestGyroPermission().finally(() => {
+        this.startCamera(true);
+      });
     });
 
     root.querySelector('.js-start-fallback-btn').addEventListener('click', () => {
@@ -720,8 +817,9 @@ export default class ArClockLabGame {
         this.sound.playButtonDown('yellow');
       } else {
         this.sound.playButtonDown('yellow');
-        this.requestGyroPermission();
-        this.startCamera(true);
+        this.requestGyroPermission().finally(() => {
+          this.startCamera(true);
+        });
       }
     });
 
@@ -792,7 +890,7 @@ export default class ArClockLabGame {
   }
 
   requestGyroPermission() {
-    if (this.gyroActive) return;
+    if (this.gyroActive) return Promise.resolve();
     const attach = () => {
       if (this.gyroActive) return;
       this.gyroActive = true;
@@ -801,15 +899,17 @@ export default class ArClockLabGame {
 
     try {
       if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-        DeviceOrientationEvent.requestPermission()
+        return DeviceOrientationEvent.requestPermission()
           .then((res) => {
             if (res === 'granted') attach();
           })
           .catch(() => {});
-      } else if (typeof DeviceOrientationEvent !== 'undefined') {
+      }
+      if (typeof DeviceOrientationEvent !== 'undefined') {
         attach();
       }
     } catch (_) {}
+    return Promise.resolve();
   }
 
   _handleOrientation(e) {
@@ -981,7 +1081,9 @@ export default class ArClockLabGame {
       this.els.video.srcObject = stream;
       await this.els.video.play();
       this.cameraActive = true;
+      this.prevGray = null;
       this.syncCameraUI();
+      this.updateHintText();
     } catch (_) {
       this.cameraActive = false;
       if (isUserGesture) {
@@ -1002,6 +1104,8 @@ export default class ArClockLabGame {
       this.els.video.srcObject = null;
     }
     this.cameraActive = false;
+    this.prevGray = null;
+    this.visualTrackingLive = false;
     this.syncCameraUI();
   }
 
@@ -1018,13 +1122,17 @@ export default class ArClockLabGame {
     this.isPinned = !this.isPinned;
     this.sound.playMetalClick();
 
-    if (this.isPinned && this.smoothCamQuat) {
-      // Lock the clock to the current real-world wall direction
-      this.anchorQuat = this.smoothCamQuat.slice();
+    if (this.isPinned) {
       this.anchorOffsetX = this.clockX;
       this.anchorOffsetY = this.clockY;
-    } else if (!this.isPinned) {
+      this.visX = this.clockX;
+      this.visY = this.clockY;
+      this.prevGray = null;
+      this.anchorQuat = this.smoothCamQuat ? this.smoothCamQuat.slice() : null;
+    } else {
       this.anchorQuat = null;
+      this.prevGray = null;
+      this.visualTrackingLive = false;
       this.projRotX = 0;
       this.projRotY = 0;
       this.projRotZ = 0;
@@ -1047,6 +1155,48 @@ export default class ArClockLabGame {
     this.applyClockTransform();
   }
 
+  /**
+   * Sample the live camera frame onto a 64x48 grayscale grid and measure real wall motion.
+   */
+  stepVisualWallTracking(stageW, stageH) {
+    const video = this.els.video;
+    if (!this.cameraActive || !video || video.readyState < 2 || !video.videoWidth || !this.trackCtx) {
+      this.visualTrackingLive = false;
+      return;
+    }
+
+    // Match the object-fit: cover visible crop of <video>
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    const coverScale = Math.max(stageW / vw, stageH / vh);
+    const cropW = stageW / coverScale;
+    const cropH = stageH / coverScale;
+    const cropX = (vw - cropW) / 2;
+    const cropY = (vh - cropH) / 2;
+
+    this.trackCtx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, TRACK_W, TRACK_H);
+    const imgData = this.trackCtx.getImageData(0, 0, TRACK_W, TRACK_H).data;
+    const curr = this.currGray;
+    for (let i = 0, p = 0; i < curr.length; i++, p += 4) {
+      curr[i] = (imgData[p] * 77 + imgData[p + 1] * 150 + imgData[p + 2] * 29) >> 8;
+    }
+
+    if (this.prevGray) {
+      const { dx, dy, confident } = estimateFrameShift(this.prevGray, curr, TRACK_W, TRACK_H);
+      if (confident) {
+        const pxDx = dx * (stageW / TRACK_W);
+        const pxDy = dy * (stageH / TRACK_H);
+        this.visX = Math.max(-stageW * 1.4, Math.min(stageW * 1.4, this.visX + pxDx));
+        this.visY = Math.max(-stageH * 1.4, Math.min(stageH * 1.4, this.visY + pxDy));
+        this.visualTrackingLive = true;
+      }
+    } else {
+      this.prevGray = new Uint8Array(TRACK_W * TRACK_H);
+    }
+
+    this.prevGray.set(curr);
+  }
+
   updateSpatialProjection() {
     if (this.rawCamQuat) {
       this.smoothCamQuat = this.smoothCamQuat
@@ -1054,7 +1204,7 @@ export default class ArClockLabGame {
         : this.rawCamQuat.slice();
     }
 
-    if (!this.isPinned || !this.anchorQuat || !this.smoothCamQuat) {
+    if (!this.isPinned) {
       this.projX = this.clockX;
       this.projY = this.clockY;
       this.projRotX = 0;
@@ -1065,37 +1215,63 @@ export default class ArClockLabGame {
       return;
     }
 
-    // Relative rotation of anchored wall in current camera frame
-    const qRel = quatMultiply(quatInverse(this.smoothCamQuat), this.anchorQuat);
-    const fwd = rotateVecByQuat([0, 0, -1], qRel);
-    const up = rotateVecByQuat([0, 1, 0], qRel);
-
     const stageH = (this.els.stage && this.els.stage.clientHeight) || window.innerHeight || 768;
     const stageW = (this.els.stage && this.els.stage.clientWidth) || window.innerWidth || 1024;
     const focal = stageH / (2 * Math.tan(CAMERA_VFOV_RAD / 2));
 
-    const inFront = fwd[2] < -0.18;
-    if (inFront) {
-      const yaw = Math.atan2(fwd[0], -fwd[2]);
-      const pitch = Math.atan2(fwd[1], -fwd[2]);
-      const px = Math.tan(yaw) * focal + this.anchorOffsetX;
-      const py = -Math.tan(pitch) * focal + this.anchorOffsetY;
+    // Engine A: Real-time camera visual wall tracking (always runs when camera is ON, no sensor permission needed)
+    if (this.cameraActive) {
+      this.stepVisualWallTracking(stageW, stageH);
+    }
 
-      this.projX = px;
-      this.projY = py;
-      this.projRotY = Math.max(-52, Math.min(52, -yaw * RAD));
-      this.projRotX = Math.max(-42, Math.min(42, pitch * RAD));
-      this.projRotZ = Math.atan2(up[0], up[1]) * RAD;
+    // Engine B: Gyro quaternion spatial anchor (if iOS sensor permission was granted)
+    if (this.anchorQuat && this.smoothCamQuat) {
+      const qRel = quatMultiply(quatInverse(this.smoothCamQuat), this.anchorQuat);
+      const fwd = rotateVecByQuat([0, 0, -1], qRel);
+      const up = rotateVecByQuat([0, 1, 0], qRel);
+
+      const inFront = fwd[2] < -0.18;
+      if (inFront) {
+        const yaw = Math.atan2(fwd[0], -fwd[2]);
+        const pitch = Math.atan2(fwd[1], -fwd[2]);
+        const gx = Math.tan(yaw) * focal + this.anchorOffsetX;
+        const gy = -Math.tan(pitch) * focal + this.anchorOffsetY;
+
+        // Blend visual tracking + gyro when both are live; otherwise use gyro
+        this.projX = this.visualTrackingLive ? gx * 0.65 + this.visX * 0.35 : gx;
+        this.projY = this.visualTrackingLive ? gy * 0.65 + this.visY * 0.35 : gy;
+        this.projRotY = Math.max(-52, Math.min(52, -yaw * RAD));
+        this.projRotX = Math.max(-42, Math.min(42, pitch * RAD));
+        this.projRotZ = Math.atan2(up[0], up[1]) * RAD;
+
+        const marginX = stageW * 0.52;
+        const marginY = stageH * 0.52;
+        this.projVisible = Math.abs(this.projX) < marginX + 160 && Math.abs(this.projY) < marginY + 180;
+        this.guideVisible = Math.abs(this.projX) > marginX || Math.abs(this.projY) > marginY;
+        this.guideAngle = Math.atan2(this.projY, this.projX) * RAD;
+      } else {
+        this.projVisible = false;
+        this.guideVisible = true;
+        this.guideAngle = Math.atan2(-fwd[1], fwd[0]) * RAD;
+      }
+      return;
+    }
+
+    // Visual-only wall lock (works reliably even when iPadOS blocks Motion & Orientation sensors!)
+    if (this.cameraActive) {
+      this.projX = this.visX;
+      this.projY = this.visY;
+      const yawRad = Math.atan2(this.visX - this.anchorOffsetX, focal);
+      const pitchRad = Math.atan2(-(this.visY - this.anchorOffsetY), focal);
+      this.projRotY = Math.max(-48, Math.min(48, -yawRad * RAD));
+      this.projRotX = Math.max(-38, Math.min(38, pitchRad * RAD));
+      this.projRotZ = 0;
 
       const marginX = stageW * 0.52;
       const marginY = stageH * 0.52;
-      this.projVisible = Math.abs(px) < marginX + 160 && Math.abs(py) < marginY + 180;
-      this.guideVisible = Math.abs(px) > marginX || Math.abs(py) > marginY;
-      this.guideAngle = Math.atan2(py, px) * RAD;
-    } else {
-      this.projVisible = false;
-      this.guideVisible = true;
-      this.guideAngle = Math.atan2(-fwd[1], fwd[0]) * RAD;
+      this.projVisible = Math.abs(this.projX) < marginX + 160 && Math.abs(this.projY) < marginY + 180;
+      this.guideVisible = Math.abs(this.projX) > marginX || Math.abs(this.projY) > marginY;
+      this.guideAngle = Math.atan2(this.projY, this.projX) * RAD;
     }
   }
 
