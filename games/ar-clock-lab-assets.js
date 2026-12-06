@@ -78,9 +78,6 @@ export const CLOCK_THEMES = [
   }
 ];
 
-/**
- * Meshed gear layout in the 340x450 clock SVG coordinate system.
- */
 export const GEAR_SLOTS = [
   { id: 'g1', cx: 118, cy: 196, ratio: 1.0, dir: 1 },
   { id: 'g2', cx: 186, cy: 170, ratio: 1.2, dir: -1 },
@@ -88,9 +85,6 @@ export const GEAR_SLOTS = [
   { id: 'g4', cx: 160, cy: 256, ratio: 1.2, dir: -1 }
 ];
 
-/**
- * Build a smooth rounded-tooth gear SVG path centered at (0, 0).
- */
 export function buildGearPath(teeth, outerR, innerR) {
   const step = (Math.PI * 2) / teeth;
   const pts = [];
@@ -112,9 +106,6 @@ export function buildGearPath(teeth, outerR, innerR) {
     .join(' ') + ' Z';
 }
 
-/**
- * Render a volumetric matte-toy gear group centered at (0, 0).
- */
 export function renderGearSvg(gearDef, scale = 1) {
   const outerR = gearDef.r * scale;
   const innerR = outerR * 0.78;
@@ -148,9 +139,6 @@ export function renderGearSvg(gearDef, scale = 1) {
   `;
 }
 
-/**
- * Render the full wall clock SVG (viewBox 0 0 340 450).
- */
 export function renderWallClockSvg(theme, placedMap, isPinned) {
   const numItems = [];
   for (let n = 1; n <= 12; n++) {
@@ -182,11 +170,27 @@ export function renderWallClockSvg(theme, placedMap, isPinned) {
 
   return `
     <svg class="ar-clock-svg" viewBox="0 0 340 450" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <!-- Soft wall cast shadow -->
+      <defs>
+        <!-- Soft radial wall ambient shadow (GPU-light, no blur filter) -->
+        <radialGradient id="ar-soft-shadow" cx="50%" cy="50%" r="50%">
+          <stop offset="55%" stop-color="#141C20" stop-opacity="0.34"/>
+          <stop offset="82%" stop-color="#141C20" stop-opacity="0.14"/>
+          <stop offset="100%" stop-color="#141C20" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="ar-bob-shadow" cx="50%" cy="50%" r="50%">
+          <stop offset="45%" stop-color="#141C20" stop-opacity="0.3"/>
+          <stop offset="100%" stop-color="#141C20" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+
+      <!-- Wall-mounted soft directional ambient shadow (shifted by detected room light) -->
       <g class="ar-wall-shadow">
-        <rect x="42" y="64" width="248" height="316" rx="124" fill="#142228" opacity="0.28"/>
-        <circle cx="166" cy="398" r="32" fill="#142228" opacity="0.22"/>
+        <ellipse cx="164" cy="212" rx="146" ry="164" fill="url(#ar-soft-shadow)"/>
+        <circle cx="164" cy="402" r="38" fill="url(#ar-bob-shadow)"/>
       </g>
+
+      <!-- Tight contact occlusion rim directly touching the wall -->
+      <rect x="31" y="56" width="258" height="296" rx="129" fill="#141C20" opacity="0.24"/>
 
       <!-- Wall Mounting Pin / Hook at Top -->
       <g class="ar-pin-btn" data-action="toggle-pin" style="cursor:pointer;">
@@ -272,11 +276,11 @@ export function renderWallClockSvg(theme, placedMap, isPinned) {
 }
 
 export const UI_ICONS = {
-  camera: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="3" y="6" width="18" height="13" rx="4" fill="currentColor"/><path d="M8 6 L9.5 3.5 H14.5 L16 6" fill="currentColor"/><circle cx="12" cy="12.5" r="3.6" fill="#266867"/></svg>`,
-  cameraOff: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="3" y="6" width="18" height="13" rx="4" fill="currentColor" opacity="0.5"/><line x1="4" y1="4" x2="20" y2="20" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg>`,
+  camera: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="3" y="6" width="18" height="13" rx="4" fill="currentColor"/><path d="M8 6 L9.5 3.5 H14.5 L16 6" fill="currentColor"/><circle cx="12" cy="12.5" r="3.6" fill="#266867"/></svg>`,
+  cameraOff: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="3" y="6" width="18" height="13" rx="4" fill="currentColor" opacity="0.5"/><line x1="4" y1="4" x2="20" y2="20" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg>`,
   plus: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><line x1="12" y1="5" x2="12" y2="19" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><line x1="5" y1="12" x2="19" y2="12" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg>`,
   minus: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><line x1="5" y1="12" x2="19" y2="12" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg>`,
   pin: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="9" r="5" fill="currentColor"/><path d="M12 14 V21" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>`,
-  arCube: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 3 L20 7.5 V16.5 L12 21 L4 16.5 V7.5 Z" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M12 12 L20 7.5 M12 12 L4 7.5 M12 12 V21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+  arCube: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 3 L20 7.5 V16.5 L12 21 L4 16.5 V7.5 Z" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M12 12 L20 7.5 M12 12 L4 7.5 M12 12 V21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
   guideArrow: `<svg width="34" height="34" viewBox="0 0 34 34" fill="none"><circle cx="17" cy="17" r="15" fill="#F7C948"/><path d="M14 11 L21 17 L14 23" stroke="#4A2C1A" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`
 };

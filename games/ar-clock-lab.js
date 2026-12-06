@@ -5,12 +5,12 @@ import {
   renderGearSvg,
   renderWallClockSvg,
   UI_ICONS
-} from './ar-clock-lab-assets.js';
+} from './ar-clock-lab-assets.js?v=29.3';
 import {
   launchArQuickLookClock,
   revokeLastUsdzUrl,
   supportsArQuickLook
-} from './ar-clock-lab-usdz.js';
+} from './ar-clock-lab-usdz.js?v=29.3';
 
 const STYLE_ID = 'ar-clock-lab-style';
 const POWER_CIRCUMFERENCE = 672;
@@ -18,7 +18,6 @@ const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
 const CAMERA_VFOV_RAD = 58 * DEG;
 
-// Lightweight optical-flow visual tracker grid (64x48 = 3072 pixels, <0.3ms/frame)
 const TRACK_W = 64;
 const TRACK_H = 48;
 
@@ -89,14 +88,91 @@ function getScreenAngle() {
   return typeof window.orientation === 'number' ? window.orientation : 0;
 }
 
-/* ---------- Real-Time Camera Visual Wall Tracker (No Sensor Permission Needed) ---------- */
+/* ---------- Wall Plane & Lighting Analyzer (Sobel Architectural Line Fitting) ---------- */
+
+function analyzeWallPlane(gray, w, h) {
+  // Detect dominant near-vertical wall edge angle (roll) and near-horizontal ceiling/baseboard slope (3D yaw)
+  let sumVertSin = 0, sumVertCos = 0, vertWeight = 0;
+  let sumHorzAngle = 0, horzWeight = 0;
+
+  // Also sample room light gradient (left vs right, top vs bottom) for realistic wall shadow direction
+  let leftLum = 0, rightLum = 0, topLum = 0, bottomLum = 0;
+  const halfW = w >> 1;
+  const halfH = h >> 1;
+
+  for (let y = 2; y < h - 2; y++) {
+    const row = y * w;
+    for (let x = 2; x < w - 2; x++) {
+      const lum = gray[row + x];
+      if (x < halfW) leftLum += lum; else rightLum += lum;
+      if (y < halfH) topLum += lum; else bottomLum += lum;
+
+      // 3x3 Sobel gradient
+      const gx =
+        -gray[row - w + x - 1] + gray[row - w + x + 1]
+        - 2 * gray[row + x - 1] + 2 * gray[row + x + 1]
+        - gray[row + w + x - 1] + gray[row + w + x + 1];
+      const gy =
+        -gray[row - w + x - 1] - 2 * gray[row - w + x] - gray[row - w + x + 1]
+        + gray[row + w + x - 1] + 2 * gray[row + w + x] + gray[row + w + x + 1];
+
+      const mag = Math.hypot(gx, gy);
+      if (mag < 75) continue;
+
+      // Edge tangent direction in [-90, 90] deg (0 = horizontal, +-90 = vertical)
+      let edgeDeg = Math.atan2(gy, gx) * RAD + 90;
+      if (edgeDeg > 90) edgeDeg -= 180;
+      if (edgeDeg < -90) edgeDeg += 180;
+
+      // Near-vertical wall edges (pillars, corners, doorframes): |edgeDeg| >= 62 deg
+      if (Math.abs(edgeDeg) >= 62) {
+        const tiltFromVert = edgeDeg > 0 ? edgeDeg - 90 : edgeDeg + 90; // [-28..+28]
+        const rad2 = tiltFromVert * 2 * DEG;
+        sumVertSin += Math.sin(rad2) * mag;
+        sumVertCos += Math.cos(rad2) * mag;
+        vertWeight += mag;
+      } else if (Math.abs(edgeDeg) <= 32) {
+        // Near-horizontal architectural lines (ceiling edge, baseboards, shelves)
+        // Upper/lower region lines carry the strongest perspective slope for wall yaw
+        const posWeight = (y < h * 0.36 || y > h * 0.68) ? mag * 1.6 : mag;
+        sumHorzAngle += edgeDeg * posWeight;
+        horzWeight += posWeight;
+      }
+    }
+  }
+
+  const detectedRoll = vertWeight > 2500
+    ? Math.max(-22, Math.min(22, (Math.atan2(sumVertSin, sumVertCos) * RAD) / 2))
+    : 0;
+
+  // Perspective slope of ceiling/baseboard relative to wall vertical -> estimate wall 3D yaw
+  let detectedYaw = 0;
+  if (horzWeight > 2500) {
+    const avgHorzSlope = sumHorzAngle / horzWeight;
+    const relativeSlope = avgHorzSlope - detectedRoll;
+    // Map observed perspective slope to realistic 3D wall yaw (clamped to +-34 deg)
+    detectedYaw = Math.max(-34, Math.min(34, -relativeSlope * 1.45));
+  }
+
+  const totalHalf = ((w - 4) * (h - 4)) / 2 || 1;
+  const lightBiasX = ((rightLum - leftLum) / totalHalf) / 35; // + = brighter on right -> shadow goes left
+  const lightBiasY = ((bottomLum - topLum) / totalHalf) / 35;
+
+  return {
+    wallRollDeg: detectedRoll,
+    wallYawDeg: detectedYaw,
+    shadowOffsetX: Math.max(-14, Math.min(14, -lightBiasX * 10 + 4)),
+    shadowOffsetY: Math.max(2, Math.min(16, -lightBiasY * 8 + 7))
+  };
+}
+
+/* ---------- Real-Time Camera Visual Wall Tracker ---------- */
 
 function estimateFrameShift(prev, curr, w, h) {
   const padX = 12;
   const padY = 10;
   const maxR = 8;
 
-  // Coarse search (step 2) over center ROI
   let bestOx = 0;
   let bestOy = 0;
   let bestSad = Infinity;
@@ -124,7 +200,6 @@ function estimateFrameShift(prev, curr, w, h) {
     }
   }
 
-  // Fine 1-pixel refinement around coarse best
   let fineOx = bestOx;
   let fineOy = bestOy;
   let fineSad = Infinity;
@@ -154,7 +229,6 @@ function estimateFrameShift(prev, curr, w, h) {
     }
   }
 
-  // Sub-pixel parabolic refinement along X and Y
   let subX = fineOx;
   let subY = fineOy;
   if (fineOx > -maxR && fineOx < maxR) {
@@ -170,7 +244,6 @@ function estimateFrameShift(prev, curr, w, h) {
     if (denom > 1) subY += Math.max(-0.5, Math.min(0.5, 0.5 * (sU - sD) / denom));
   }
 
-  // Confidence check: skip update if scene is completely featureless/occluded
   const meanDiff = fineSad / (((h - 2 * padY) * (w - 2 * padX)) / 2);
   const confident = meanDiff < 38 && (secondSad - bestSad > 60 || Math.hypot(subX, subY) < 0.6);
   return { dx: subX, dy: subY, confident };
@@ -201,7 +274,14 @@ export default class ArClockLabGame {
     this.anchorOffsetX = 0;
     this.anchorOffsetY = 0;
 
-    // Camera optical-flow wall tracker (works without any sensor permission)
+    // Detected real-wall plane fit (roll, 3D yaw, room light shadow)
+    this.wallRollDeg = 0;
+    this.wallYawDeg = 0;
+    this.wallPitchDeg = 0;
+    this.wallShadowX = 4;
+    this.wallShadowY = 8;
+
+    // Camera optical-flow wall tracker
     this.trackCanvas = document.createElement('canvas');
     this.trackCanvas.width = TRACK_W;
     this.trackCanvas.height = TRACK_H;
@@ -439,15 +519,15 @@ export default class ArClockLabGame {
 
       .ar-top-bar {
         position: absolute;
-        top: max(14px, env(safe-area-inset-top));
-        left: 72px;
-        right: 72px;
+        top: max(12px, env(safe-area-inset-top));
+        left: 68px;
+        right: 68px;
         z-index: 20;
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         justify-content: center;
-        gap: 8px;
+        gap: 6px;
         pointer-events: none;
       }
       .ar-pill-btn, .ar-status-pill {
@@ -455,14 +535,14 @@ export default class ArClockLabGame {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        height: 44px;
-        padding: 0 15px;
+        height: 40px;
+        padding: 0 14px;
         border: none;
         border-radius: 999px;
         background: rgba(255, 255, 255, 0.2);
         color: #FFFFFF;
         font-family: inherit;
-        font-size: 15px;
+        font-size: 14px;
         font-weight: 800;
         letter-spacing: 0.02em;
         cursor: pointer;
@@ -491,12 +571,12 @@ export default class ArClockLabGame {
         align-items: center;
         justify-content: center;
         z-index: 10;
-        perspective: 900px;
+        perspective: 820px;
       }
       .ar-clock-wrap {
         position: relative;
-        width: min(74vw, 330px);
-        max-height: 66vh;
+        width: min(72vw, 320px);
+        max-height: 64vh;
         aspect-ratio: 340 / 450;
         will-change: transform, opacity;
         transform-style: preserve-3d;
@@ -546,12 +626,12 @@ export default class ArClockLabGame {
         position: absolute;
         left: 16px;
         right: 16px;
-        bottom: max(16px, env(safe-area-inset-bottom));
+        bottom: max(14px, env(safe-area-inset-bottom));
         z-index: 25;
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 10px;
+        gap: 8px;
         pointer-events: none;
       }
       .ar-tray {
@@ -559,16 +639,16 @@ export default class ArClockLabGame {
         display: flex;
         align-items: center;
         justify-content: center;
-        gap: 12px;
-        padding: 10px 18px;
-        border-radius: 28px;
+        gap: 10px;
+        padding: 10px 16px;
+        border-radius: 26px;
         background: rgba(20, 34, 40, 0.5);
         max-width: 100%;
       }
       .ar-tray-item {
-        width: 74px;
-        height: 74px;
-        border-radius: 20px;
+        width: 70px;
+        height: 70px;
+        border-radius: 18px;
         background: rgba(255, 255, 255, 0.16);
         display: flex;
         align-items: center;
@@ -585,8 +665,8 @@ export default class ArClockLabGame {
         transform: scale(0.84);
       }
       .ar-tray-item svg {
-        width: 60px;
-        height: 60px;
+        width: 56px;
+        height: 56px;
         pointer-events: none;
       }
 
@@ -599,8 +679,8 @@ export default class ArClockLabGame {
         flex-wrap: wrap;
       }
       .ar-size-btn {
-        width: 44px;
-        height: 44px;
+        width: 40px;
+        height: 40px;
         border: none;
         border-radius: 999px;
         background: rgba(255, 255, 255, 0.22);
@@ -673,8 +753,9 @@ export default class ArClockLabGame {
       </button>
     `).join('');
 
+    const arIcon = UI_ICONS.arCube || '';
     const arKitBtnHtml = this.hasQuickLook
-      ? `<button type="button" class="ar-theme-chip is-arkit js-arkit-btn">${UI_ICONS.arCube}<span class="js-arkit-label">ARKit かべにおく</span></button>`
+      ? `<button type="button" class="ar-theme-chip is-arkit js-arkit-btn">${arIcon}<span class="js-arkit-label">ARKit かべにおく</span></button>`
       : '';
 
     this.mountEl.innerHTML = `
@@ -691,14 +772,14 @@ export default class ArClockLabGame {
 
         <div class="ar-top-bar">
           <button type="button" class="ar-pill-btn js-cam-btn">
-            <span class="js-cam-icon">${UI_ICONS.cameraOff}</span>
+            <span class="js-cam-icon">${UI_ICONS.cameraOff || ''}</span>
             <span class="js-cam-label">AR カメラ</span>
           </button>
           <button type="button" class="ar-pill-btn js-pin-btn ${this.isPinned ? 'is-on' : 'is-accent'}">
-            ${UI_ICONS.pin}
-            <span class="js-pin-label">${this.isPinned ? 'かべに こていちゅう' : 'かべに ピンどめ'}</span>
+            ${UI_ICONS.pin || ''}
+            <span class="js-pin-label">${this.isPinned ? 'かべに フィットちゅう' : 'かべに フィット'}</span>
           </button>
-          <div class="ar-status-pill js-hint-text">かべを うつして ピンどめしよう！</div>
+          <div class="ar-status-pill js-hint-text">かべを うつして フィットしよう！</div>
         </div>
 
         <div class="ar-stage js-ar-stage">
@@ -708,7 +789,7 @@ export default class ArClockLabGame {
         </div>
 
         <div class="ar-offscreen-guide js-guide">
-          <span class="ar-guide-icon js-guide-icon">${UI_ICONS.guideArrow}</span>
+          <span class="ar-guide-icon js-guide-icon">${UI_ICONS.guideArrow || ''}</span>
           <span>とけいは こっち</span>
         </div>
 
@@ -717,8 +798,8 @@ export default class ArClockLabGame {
             ${trayHtml}
           </div>
           <div class="ar-controls-row">
-            <button type="button" class="ar-size-btn js-scale-down" aria-label="ちいさく">${UI_ICONS.minus}</button>
-            <button type="button" class="ar-size-btn js-scale-up" aria-label="おおきく">${UI_ICONS.plus}</button>
+            <button type="button" class="ar-size-btn js-scale-down" aria-label="ちいさく">${UI_ICONS.minus || ''}</button>
+            <button type="button" class="ar-size-btn js-scale-up" aria-label="おおきく">${UI_ICONS.plus || ''}</button>
             ${themeChips}
             ${arKitBtnHtml}
             <button type="button" class="ar-theme-chip js-reset-btn" style="display:${this.allGearsPlaced ? 'inline-flex' : 'none'};">もういちど</button>
@@ -728,9 +809,9 @@ export default class ArClockLabGame {
         <div class="ar-start-overlay js-start-overlay">
           <div class="ar-start-card">
             <h2 class="ar-start-title">おへや かべかけ とけい AR</h2>
-            <p class="ar-start-desc">カメラで おへやの かべを うつして、<br/>はぐるまどけいを ピンどめしよう！</p>
+            <p class="ar-start-desc">カメラで おへやの かべを うつして、<br/>かべに ぴったり フィットさせよう！</p>
             <button type="button" class="ar-start-btn js-start-ar-btn">
-              ${UI_ICONS.camera}
+              ${UI_ICONS.camera || ''}
               <span>ARを はじめる</span>
             </button>
             <button type="button" class="ar-start-subbtn js-start-fallback-btn">カメラなしで あそぶ</button>
@@ -792,7 +873,6 @@ export default class ArClockLabGame {
   bindEvents() {
     const { root, camBtn, pinBtn, resetBtn, arkitBtn } = this.els;
 
-    // Request iOS Motion permission FIRST, then start camera so dialogs do not collide
     root.querySelector('.js-start-ar-btn').addEventListener('click', () => {
       this.sound.unlock();
       this.sound.playMenuSelect();
@@ -1114,58 +1194,18 @@ export default class ArClockLabGame {
     this.els.video.classList.toggle('is-active', this.cameraActive);
     this.els.backdrop.classList.toggle('is-hidden', this.cameraActive);
     this.els.camBtn.classList.toggle('is-on', this.cameraActive);
-    this.els.camIcon.innerHTML = this.cameraActive ? UI_ICONS.camera : UI_ICONS.cameraOff;
+    this.els.camIcon.innerHTML = this.cameraActive ? (UI_ICONS.camera || '') : (UI_ICONS.cameraOff || '');
     this.els.camLabel.textContent = this.cameraActive ? 'AR カメラ ON' : 'AR カメラ';
   }
 
-  togglePin() {
-    this.isPinned = !this.isPinned;
-    this.sound.playMetalClick();
-
-    if (this.isPinned) {
-      this.anchorOffsetX = this.clockX;
-      this.anchorOffsetY = this.clockY;
-      this.visX = this.clockX;
-      this.visY = this.clockY;
-      this.prevGray = null;
-      this.anchorQuat = this.smoothCamQuat ? this.smoothCamQuat.slice() : null;
-    } else {
-      this.anchorQuat = null;
-      this.prevGray = null;
-      this.visualTrackingLive = false;
-      this.projRotX = 0;
-      this.projRotY = 0;
-      this.projRotZ = 0;
-      this.projVisible = true;
-      this.guideVisible = false;
-    }
-
-    this.els.clockWrap.classList.toggle('is-pinned', this.isPinned);
-    this.els.reticle.classList.toggle('is-pinned', this.isPinned);
-    this.els.pinBtn.classList.toggle('is-on', this.isPinned);
-    this.els.pinBtn.classList.toggle('is-accent', !this.isPinned);
-    this.els.pinLabel.textContent = this.isPinned ? 'かべに こていちゅう' : 'かべに ピンどめ';
-    this.refreshClockVisuals();
-    this.applyClockTransform();
-  }
-
-  adjustScale(delta) {
-    this.clockScale = Math.max(0.58, Math.min(1.45, this.clockScale + delta));
-    this.sound.playButtonUp('yellow');
-    this.applyClockTransform();
-  }
-
   /**
-   * Sample the live camera frame onto a 64x48 grayscale grid and measure real wall motion.
+   * Capture a grayscale camera frame matching object-fit: cover into currGray.
    */
-  stepVisualWallTracking(stageW, stageH) {
+  captureCoverGray(stageW, stageH) {
     const video = this.els.video;
     if (!this.cameraActive || !video || video.readyState < 2 || !video.videoWidth || !this.trackCtx) {
-      this.visualTrackingLive = false;
-      return;
+      return false;
     }
-
-    // Match the object-fit: cover visible crop of <video>
     const vw = video.videoWidth;
     const vh = video.videoHeight;
     const coverScale = Math.max(stageW / vw, stageH / vh);
@@ -1180,7 +1220,85 @@ export default class ArClockLabGame {
     for (let i = 0, p = 0; i < curr.length; i++, p += 4) {
       curr[i] = (imgData[p] * 77 + imgData[p + 1] * 150 + imgData[p + 2] * 29) >> 8;
     }
+    return true;
+  }
 
+  /**
+   * Detect the real wall's vertical alignment, 3D perspective angle, and room light on pin.
+   */
+  fitToDetectedWall() {
+    const stageH = (this.els.stage && this.els.stage.clientHeight) || window.innerHeight || 768;
+    const stageW = (this.els.stage && this.els.stage.clientWidth) || window.innerWidth || 1024;
+    if (this.captureCoverGray(stageW, stageH)) {
+      const fit = analyzeWallPlane(this.currGray, TRACK_W, TRACK_H);
+      this.wallRollDeg = fit.wallRollDeg;
+      this.wallYawDeg = fit.wallYawDeg;
+      this.wallShadowX = fit.shadowOffsetX;
+      this.wallShadowY = fit.shadowOffsetY;
+      this.prevGray = new Uint8Array(this.currGray);
+    } else {
+      this.wallRollDeg = 0;
+      this.wallYawDeg = 0;
+      this.wallShadowX = 4;
+      this.wallShadowY = 8;
+    }
+
+    // Also align vertical pitch to gravity if gyro is active (a real wall is strictly vertical)
+    if (this.smoothCamQuat) {
+      const camFwd = rotateVecByQuat([0, 0, -1], this.smoothCamQuat);
+      const camPitchRad = Math.asin(Math.max(-1, Math.min(1, camFwd[1])));
+      this.wallPitchDeg = Math.max(-28, Math.min(28, camPitchRad * RAD));
+    } else {
+      this.wallPitchDeg = 0;
+    }
+  }
+
+  togglePin() {
+    this.isPinned = !this.isPinned;
+    this.sound.playMetalClick();
+
+    if (this.isPinned) {
+      this.anchorOffsetX = this.clockX;
+      this.anchorOffsetY = this.clockY;
+      this.visX = this.clockX;
+      this.visY = this.clockY;
+      this.anchorQuat = this.smoothCamQuat ? this.smoothCamQuat.slice() : null;
+      this.fitToDetectedWall();
+    } else {
+      this.anchorQuat = null;
+      this.prevGray = null;
+      this.visualTrackingLive = false;
+      this.wallRollDeg = 0;
+      this.wallYawDeg = 0;
+      this.wallPitchDeg = 0;
+      this.projRotX = 0;
+      this.projRotY = 0;
+      this.projRotZ = 0;
+      this.projVisible = true;
+      this.guideVisible = false;
+    }
+
+    this.els.clockWrap.classList.toggle('is-pinned', this.isPinned);
+    this.els.reticle.classList.toggle('is-pinned', this.isPinned);
+    this.els.pinBtn.classList.toggle('is-on', this.isPinned);
+    this.els.pinBtn.classList.toggle('is-accent', !this.isPinned);
+    this.els.pinLabel.textContent = this.isPinned ? 'かべに フィットちゅう' : 'かべに フィット';
+    this.refreshClockVisuals();
+    this.applyClockTransform();
+  }
+
+  adjustScale(delta) {
+    this.clockScale = Math.max(0.58, Math.min(1.45, this.clockScale + delta));
+    this.sound.playButtonUp('yellow');
+    this.applyClockTransform();
+  }
+
+  stepVisualWallTracking(stageW, stageH) {
+    if (!this.captureCoverGray(stageW, stageH)) {
+      this.visualTrackingLive = false;
+      return;
+    }
+    const curr = this.currGray;
     if (this.prevGray) {
       const { dx, dy, confident } = estimateFrameShift(this.prevGray, curr, TRACK_W, TRACK_H);
       if (confident) {
@@ -1193,7 +1311,6 @@ export default class ArClockLabGame {
     } else {
       this.prevGray = new Uint8Array(TRACK_W * TRACK_H);
     }
-
     this.prevGray.set(curr);
   }
 
@@ -1219,12 +1336,10 @@ export default class ArClockLabGame {
     const stageW = (this.els.stage && this.els.stage.clientWidth) || window.innerWidth || 1024;
     const focal = stageH / (2 * Math.tan(CAMERA_VFOV_RAD / 2));
 
-    // Engine A: Real-time camera visual wall tracking (always runs when camera is ON, no sensor permission needed)
     if (this.cameraActive) {
       this.stepVisualWallTracking(stageW, stageH);
     }
 
-    // Engine B: Gyro quaternion spatial anchor (if iOS sensor permission was granted)
     if (this.anchorQuat && this.smoothCamQuat) {
       const qRel = quatMultiply(quatInverse(this.smoothCamQuat), this.anchorQuat);
       const fwd = rotateVecByQuat([0, 0, -1], qRel);
@@ -1237,12 +1352,11 @@ export default class ArClockLabGame {
         const gx = Math.tan(yaw) * focal + this.anchorOffsetX;
         const gy = -Math.tan(pitch) * focal + this.anchorOffsetY;
 
-        // Blend visual tracking + gyro when both are live; otherwise use gyro
         this.projX = this.visualTrackingLive ? gx * 0.65 + this.visX * 0.35 : gx;
         this.projY = this.visualTrackingLive ? gy * 0.65 + this.visY * 0.35 : gy;
-        this.projRotY = Math.max(-52, Math.min(52, -yaw * RAD));
-        this.projRotX = Math.max(-42, Math.min(42, pitch * RAD));
-        this.projRotZ = Math.atan2(up[0], up[1]) * RAD;
+        this.projRotY = Math.max(-54, Math.min(54, this.wallYawDeg - yaw * RAD));
+        this.projRotX = Math.max(-44, Math.min(44, this.wallPitchDeg + pitch * RAD));
+        this.projRotZ = this.wallRollDeg + Math.atan2(up[0], up[1]) * RAD;
 
         const marginX = stageW * 0.52;
         const marginY = stageH * 0.52;
@@ -1257,15 +1371,14 @@ export default class ArClockLabGame {
       return;
     }
 
-    // Visual-only wall lock (works reliably even when iPadOS blocks Motion & Orientation sensors!)
     if (this.cameraActive) {
       this.projX = this.visX;
       this.projY = this.visY;
       const yawRad = Math.atan2(this.visX - this.anchorOffsetX, focal);
       const pitchRad = Math.atan2(-(this.visY - this.anchorOffsetY), focal);
-      this.projRotY = Math.max(-48, Math.min(48, -yawRad * RAD));
-      this.projRotX = Math.max(-38, Math.min(38, pitchRad * RAD));
-      this.projRotZ = 0;
+      this.projRotY = Math.max(-52, Math.min(52, this.wallYawDeg - yawRad * RAD));
+      this.projRotX = Math.max(-40, Math.min(40, this.wallPitchDeg + pitchRad * RAD));
+      this.projRotZ = this.wallRollDeg;
 
       const marginX = stageW * 0.52;
       const marginY = stageH * 0.52;
@@ -1349,7 +1462,7 @@ export default class ArClockLabGame {
   updateHintText() {
     if (!this.els.hintText) return;
     if (!this.isPinned && this.cameraActive) {
-      this.els.hintText.textContent = 'かべに あわせて ピンどめしよう！';
+      this.els.hintText.textContent = 'かべに あわせて フィットしよう！';
     } else if (!this.allGearsPlaced) {
       const count = GEAR_SLOTS.filter((s) => this.placed[s.id]).length;
       this.els.hintText.textContent = `はぐるまを はめよう！ (${count}/4)`;
@@ -1580,8 +1693,8 @@ export default class ArClockLabGame {
     }
 
     if (this.els.wallShadow) {
-      const sx = Math.max(-14, Math.min(14, this.projRotY * 0.25));
-      const sy = Math.max(-10, Math.min(10, this.projRotX * 0.2));
+      const sx = Math.max(-16, Math.min(16, this.wallShadowX + this.projRotY * 0.22));
+      const sy = Math.max(0, Math.min(18, this.wallShadowY + this.projRotX * 0.16));
       this.els.wallShadow.setAttribute('transform', `translate(${sx.toFixed(1)}, ${sy.toFixed(1)})`);
     }
 
