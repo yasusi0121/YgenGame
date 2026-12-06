@@ -1483,6 +1483,74 @@ function buildWoodBareClock3D(THREE, root, anim) {
   anim.explodeParts.push({ obj: handsGrp, baseZ: 0.15, expZ: 1.68 });
 }
 
+const WATCH_MAKER_3D_BUILDERS = {
+  'wood-hygro':      buildWoodHygro3D,
+  'square-brown':    buildSquareBrown3D,
+  'cuckoo-white':    buildCuckooWhite3D,
+  'steampunk-pipe':  buildSteampunk3D,
+  'modern-black':    buildModernBlack3D,
+  'pendulum-clock':  buildPendulumClock3D,
+  'vintage-gold':    buildVintageGold3D,
+  'round-radio':     buildRoundRadio3D,
+  'apple-watch':     buildAppleWatch3D,
+  'bead-watch':      buildBeadWatch3D,
+  'charm-watch':     buildCharmWatch3D,
+  'bath-clock':      buildBathClock3D,
+  'wood-bare-clock': buildWoodBareClock3D
+};
+
+/**
+ * Shared 3D builder used by both WatchMaker3DViewer and AR Clock Lab.
+ */
+export function buildWatchMakerClock3D(THREE, clockId, holder) {
+  const anim = { gears: [], explodeParts: [], hands: null };
+  const fn = WATCH_MAKER_3D_BUILDERS[clockId] || buildRoundRadio3D;
+  fn(THREE, holder, anim);
+  return anim;
+}
+
+/**
+ * Shared per-frame animation stepper for any Watch Maker 3D clock.
+ */
+export function stepWatchMakerAnim3D(animData, dt, runTime, explodeLerp = 0, lastSec = -1) {
+  if (!animData) return lastSec;
+  for (const ep of animData.explodeParts) {
+    ep.obj.position.z = ep.baseZ + (ep.expZ - ep.baseZ) * explodeLerp;
+    if (ep.fadeMat) ep.fadeMat.opacity = 1.0 - explodeLerp * 0.72;
+  }
+  for (const g of animData.gears) g.mesh.rotation.z += g.speed * dt;
+
+  const d = new Date();
+  if (animData.hands) {
+    const sec = d.getSeconds() + d.getMilliseconds() / 1000;
+    const min = d.getMinutes() + sec / 60;
+    const hr = (d.getHours() % 12) + min / 60;
+    animData.hands.hour.rotation.z = -(hr * Math.PI) / 6;
+    animData.hands.minute.rotation.z = -(min * Math.PI) / 30;
+    animData.hands.second.rotation.z = -(Math.floor(sec) * Math.PI) / 30;
+  }
+  if (animData.pendulum) animData.pendulum.rotation.z = Math.sin(runTime * Math.PI) * 0.24;
+  if (animData.cuckooBird) animData.cuckooBird.position.z = 0.68 + Math.sin(runTime * 5.5) * 0.16;
+  if (animData.valveWheel) animData.valveWheel.rotation.y = Math.sin(runTime * 1.8) * 0.55;
+  if (animData.radioWaveMat) animData.radioWaveMat.opacity = 0.3 + 0.7 * Math.abs(Math.sin(runTime * 4));
+  if (animData.awCrown) animData.awCrown.rotation.x += dt * 0.9;
+  if (animData.awHrMat) animData.awHrMat.emissiveIntensity = 0.5 + 1.3 * Math.abs(Math.sin(runTime * 3.4));
+  if (animData.awTaptic) {
+    const cyc = runTime % 2.2;
+    animData.awTaptic.position.x = cyc < 0.24 ? Math.sin(cyc * 95) * 0.045 : 0;
+  }
+  if (animData.awScreen && d.getSeconds() !== lastSec) {
+    const nextSec = d.getSeconds();
+    animData.awScreen.draw(
+      String(d.getHours()).padStart(2, '0'),
+      String(d.getMinutes()).padStart(2, '0'),
+      nextSec % 2 === 0 ? 1.0 : 0.35
+    );
+    return nextSec;
+  }
+  return lastSec;
+}
+
 /**
  * Interactive True-3D Watch Viewer mounted inside WatchMakerGame on completion.
  */
@@ -1594,26 +1662,7 @@ export class WatchMaker3DViewer {
 
     const holder = new this.THREE.Group();
     this.watchRoot.add(holder);
-    const anim = { gears: [], explodeParts: [], hands: null };
-
-    const builders = {
-      'wood-hygro':     buildWoodHygro3D,
-      'square-brown':   buildSquareBrown3D,
-      'cuckoo-white':   buildCuckooWhite3D,
-      'steampunk-pipe': buildSteampunk3D,
-      'modern-black':   buildModernBlack3D,
-      'pendulum-clock': buildPendulumClock3D,
-      'vintage-gold':   buildVintageGold3D,
-      'round-radio':    buildRoundRadio3D,
-      'apple-watch':     buildAppleWatch3D,
-      'bead-watch':      buildBeadWatch3D,
-      'charm-watch':     buildCharmWatch3D,
-      'bath-clock':      buildBathClock3D,
-      'wood-bare-clock': buildWoodBareClock3D
-    };
-    const fn = builders[clockId] || buildRoundRadio3D;
-    fn(this.THREE, holder, anim);
-    this.animData = anim;
+    this.animData = buildWatchMakerClock3D(this.THREE, clockId, holder);
 
     this.sproutTime = 0;
     this.watchRoot.scale.set(0.01, 0.01, 0.01);
@@ -1682,35 +1731,7 @@ export class WatchMaker3DViewer {
       this.explodeLerp += ((this.exploded ? 1 : 0) - this.explodeLerp) * 0.16;
 
       if (this.animData) {
-        for (const ep of this.animData.explodeParts) {
-          ep.obj.position.z = ep.baseZ + (ep.expZ - ep.baseZ) * this.explodeLerp;
-          if (ep.fadeMat) ep.fadeMat.opacity = 1.0 - this.explodeLerp * 0.72;
-        }
-        for (const g of this.animData.gears) g.mesh.rotation.z += g.speed * dt;
-
-        const d = new Date();
-        if (this.animData.hands) {
-          const sec = d.getSeconds() + d.getMilliseconds() / 1000;
-          const min = d.getMinutes() + sec / 60;
-          const hr = (d.getHours() % 12) + min / 60;
-          this.animData.hands.hour.rotation.z = -(hr * Math.PI) / 6;
-          this.animData.hands.minute.rotation.z = -(min * Math.PI) / 30;
-          this.animData.hands.second.rotation.z = -(Math.floor(sec) * Math.PI) / 30;
-        }
-        if (this.animData.pendulum) this.animData.pendulum.rotation.z = Math.sin(this.runTime * Math.PI) * 0.24;
-        if (this.animData.cuckooBird) this.animData.cuckooBird.position.z = 0.68 + Math.sin(this.runTime * 5.5) * 0.16;
-        if (this.animData.valveWheel) this.animData.valveWheel.rotation.y = Math.sin(this.runTime * 1.8) * 0.55;
-        if (this.animData.radioWaveMat) this.animData.radioWaveMat.opacity = 0.3 + 0.7 * Math.abs(Math.sin(this.runTime * 4));
-        if (this.animData.awCrown) this.animData.awCrown.rotation.x += dt * 0.9;
-        if (this.animData.awHrMat) this.animData.awHrMat.emissiveIntensity = 0.5 + 1.3 * Math.abs(Math.sin(this.runTime * 3.4));
-        if (this.animData.awTaptic) {
-          const cyc = this.runTime % 2.2;
-          this.animData.awTaptic.position.x = cyc < 0.24 ? Math.sin(cyc * 95) * 0.045 : 0;
-        }
-        if (this.animData.awScreen && d.getSeconds() !== this.lastSec) {
-          this.lastSec = d.getSeconds();
-          this.animData.awScreen.draw(String(d.getHours()).padStart(2, '0'), String(d.getMinutes()).padStart(2, '0'), this.lastSec % 2 === 0 ? 1.0 : 0.35);
-        }
+        this.lastSec = stepWatchMakerAnim3D(this.animData, dt, this.runTime, this.explodeLerp, this.lastSec);
       }
 
       this.renderer.render(this.scene, this.camera);

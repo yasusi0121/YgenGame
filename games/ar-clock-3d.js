@@ -7,7 +7,8 @@
  * - Exact 3D raycasting for touch/drag even when viewing the wall from steep angles
  */
 
-import { GEAR_SLOTS } from './ar-clock-lab-assets.js?v=29.4';
+import { GEAR_SLOTS } from './ar-clock-lab-assets.js?v=29.5';
+import { buildWatchMakerClock3D, stepWatchMakerAnim3D } from './watch-maker-3d.js?v=29.5';
 
 const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 let cachedThree = null;
@@ -322,6 +323,10 @@ export class ArClock3DScene {
     this.slotPositionsLocal = {};
     this.powerArcRatio = -1;
 
+    this.watchMakerAnim = null;
+    this.wmExplodeLerp = 0;
+    this.wmLastSec = -1;
+
     // 1. Wall-plane soft directional shadow & contact shadow (sits right on z = 0 wall plane)
     const shadowTex = makeSoftShadowTexture(THREE);
     const wallShadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.9 });
@@ -534,6 +539,50 @@ export class ArClock3DScene {
     this.clockBody.add(this.cuckooGroup);
   }
 
+  /**
+   * Mount any of the 13 Watch Maker 3D clocks directly onto the AR wall!
+   */
+  buildWatchMakerModel(clockId) {
+    if (!this.THREE || !this.clockBody) return;
+    const THREE = this.THREE;
+
+    for (let i = this.clockBody.children.length - 1; i >= 0; i--) {
+      const ch = this.clockBody.children[i];
+      if (ch === this.dragGhostGroup) continue;
+      this.clockBody.remove(ch);
+      this._disposeObject(ch);
+    }
+
+    this.hitTargets = [];
+    this.slotMeshes = {};
+    this.gearRotors = {};
+    this.slotPositionsLocal = {};
+    this.hourPivot = null;
+    this.minPivot = null;
+    this.pendulumPivot = null;
+    this.windKeyPivot = null;
+    this.cuckooGroup = null;
+    this.powerArcMesh = null;
+    this.pendShadowMesh = null;
+    this.wmExplodeLerp = 0;
+    this.wmLastSec = -1;
+
+    // Wall-plane soft directional shadow behind the mounted Watch Maker clock
+    const shadowTex = makeSoftShadowTexture(THREE);
+    const wallShadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.86 });
+    this.wallShadowMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.82), wallShadowMat);
+    this.wallShadowMesh.position.set(0.025, -0.03, 0.002);
+    this.clockBody.add(this.wallShadowMesh);
+
+    const holder = new THREE.Group();
+    // Scale Watch Maker models (~3.4 units wide) cleanly to ~0.62m wall-clock scale
+    const wmScale = (clockId === 'bath-clock' || clockId === 'wood-bare-clock') ? 0.22 : 0.185;
+    holder.scale.setScalar(wmScale);
+    holder.position.set(0, 0, 0.11);
+    this.watchMakerAnim = buildWatchMakerClock3D(THREE, clockId, holder);
+    this.clockBody.add(holder);
+  }
+
   /** Show a 3D volumetric gear hovering on the clock plane during drag */
   startGearDragPreview(gearDef) {
     if (!this.THREE || !this.dragGhostGroup) return;
@@ -662,7 +711,8 @@ export class ArClock3DScene {
     const {
       tracker, isPlacedOnWall, isHoldMode, clockScale,
       baseAngle, minuteAngle, hourAngle, springPower,
-      pendulumAngle, windKeyAngle, cuckooLift, timeSec
+      pendulumAngle, windKeyAngle, cuckooLift, timeSec,
+      dt = 0.033, wmExploded = false
     } = state;
 
     // 1. Camera orientation & wall anchor placement
@@ -723,16 +773,27 @@ export class ArClock3DScene {
     }
 
     // 3. Mechanical animation sync
-    GEAR_SLOTS.forEach((slot) => {
-      const rotor = this.gearRotors[slot.id];
-      if (rotor && rotor.visible) {
-        rotor.rotation.z = -((baseAngle * slot.ratio * slot.dir) * Math.PI) / 180;
-      }
-      const ring = this.slotMeshes[slot.id];
-      if (ring && ring.visible) {
-        ring.material.opacity = 0.52 + Math.sin(timeSec * 4.0) * 0.24;
-      }
-    });
+    if (this.watchMakerAnim) {
+      this.wmExplodeLerp += ((wmExploded ? 1 : 0) - this.wmExplodeLerp) * 0.16;
+      this.wmLastSec = stepWatchMakerAnim3D(
+        this.watchMakerAnim,
+        dt,
+        timeSec,
+        this.wmExplodeLerp,
+        this.wmLastSec
+      );
+    } else {
+      GEAR_SLOTS.forEach((slot) => {
+        const rotor = this.gearRotors[slot.id];
+        if (rotor && rotor.visible) {
+          rotor.rotation.z = -((baseAngle * slot.ratio * slot.dir) * Math.PI) / 180;
+        }
+        const ring = this.slotMeshes[slot.id];
+        if (ring && ring.visible) {
+          ring.material.opacity = 0.52 + Math.sin(timeSec * 4.0) * 0.24;
+        }
+      });
+    }
 
     if (this.hourPivot) this.hourPivot.rotation.z = -(hourAngle * Math.PI) / 180;
     if (this.minPivot) this.minPivot.rotation.z = -(minuteAngle * Math.PI) / 180;

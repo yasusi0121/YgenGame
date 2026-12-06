@@ -12,14 +12,10 @@ import {
   GEAR_SLOTS,
   renderGearSvg,
   UI_ICONS
-} from './ar-clock-lab-assets.js?v=29.4';
-import {
-  launchArQuickLookClock,
-  revokeLastUsdzUrl,
-  supportsArQuickLook
-} from './ar-clock-lab-usdz.js?v=29.4';
-import { ArSpatialTracker } from './ar-clock-tracker.js?v=29.4';
-import { ArClock3DScene } from './ar-clock-3d.js?v=29.4';
+} from './ar-clock-lab-assets.js?v=29.5';
+import { CLOCK_MODELS } from './watch-maker-models.js?v=29.5';
+import { ArSpatialTracker } from './ar-clock-tracker.js?v=29.5';
+import { ArClock3DScene } from './ar-clock-3d.js?v=29.5';
 
 const STYLE_ID = 'ar-clock-lab-style';
 const DEG = Math.PI / 180;
@@ -32,13 +28,13 @@ export default class ArClockLabGame {
     this.sound = app.sound;
 
     this.themeIndex = 0;
+    this.selectedWatchId = null; // null = Gear Assembly AR Clock, or Watch Maker clock id
+    this.wmExploded = false;
     this.placed = { g1: false, g2: false, g3: false, g4: false };
     this.isPlacedOnWall = false;
     this.isHoldMode = false;
     this.celebrated = false;
     this.started = false;
-    this.hasQuickLook = supportsArQuickLook();
-    this.exportingUsdz = false;
 
     // Camera & 3D engine
     this.stream = null;
@@ -82,6 +78,11 @@ export default class ArClockLabGame {
     return CLOCK_THEMES[this.themeIndex];
   }
 
+  get selectedWatchModel() {
+    if (!this.selectedWatchId) return null;
+    return CLOCK_MODELS.find((c) => c.id === this.selectedWatchId) || null;
+  }
+
   get allGearsPlaced() {
     return GEAR_SLOTS.every((s) => this.placed[s.id]);
   }
@@ -104,7 +105,6 @@ export default class ArClockLabGame {
       this.scene3d.destroy();
       this.scene3d = null;
     }
-    revokeLastUsdzUrl();
     window.removeEventListener('pointermove', this._onPointerMove);
     window.removeEventListener('pointerup', this._onPointerUp);
     window.removeEventListener('pointercancel', this._onPointerUp);
@@ -349,9 +349,60 @@ export default class ArClockLabGame {
         background: #FFFDF8;
         color: #3E261B;
       }
-      .ar-chip.is-arkit {
-        background: #38BDF8;
-        color: #0D3A4F;
+      .ar-picker {
+        pointer-events: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        max-width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-x;
+        padding: 4px 8px;
+        scrollbar-width: none;
+      }
+      .ar-picker::-webkit-scrollbar {
+        display: none;
+      }
+      .ar-picker-card {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 44px;
+        padding: 4px 12px 4px 6px;
+        border: none;
+        border-radius: 999px;
+        background: rgba(20, 38, 42, 0.56);
+        color: #FFFDF8;
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 900;
+        cursor: pointer;
+        transition: transform 0.12s ease, background-color 0.18s ease;
+      }
+      .ar-picker-card:active {
+        transform: scale(0.95);
+      }
+      .ar-picker-card.is-active {
+        background: #FFFDF8;
+        color: #3E261B;
+      }
+      .ar-picker-thumb {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.88);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        flex-shrink: 0;
+      }
+      .ar-picker-thumb svg {
+        width: 28px;
+        height: 28px;
+        display: block;
       }
       .ar-size-btn {
         width: 36px;
@@ -434,13 +485,20 @@ export default class ArClockLabGame {
   render() {
     const theme = this.theme;
     const trayHtml = this._buildTrayHtml();
-    const themeChips = CLOCK_THEMES.map((t, idx) => `
-      <button type="button" class="ar-chip ${idx === this.themeIndex ? 'is-active' : ''}" data-theme-idx="${idx}">${t.name}</button>
+
+    const gearPickerHtml = CLOCK_THEMES.map((t, idx) => `
+      <button type="button" class="ar-picker-card ${!this.selectedWatchId && idx === this.themeIndex ? 'is-active' : ''}" data-theme-idx="${idx}">
+        <span class="ar-picker-thumb"><svg viewBox="-52 -52 104 104" fill="none">${renderGearSvg(t.gearColors[0], 0.92)}</svg></span>
+        <span>${t.name}</span>
+      </button>
     `).join('');
 
-    const arkitBtnHtml = this.hasQuickLook
-      ? `<button type="button" class="ar-chip is-arkit js-arkit-btn">${UI_ICONS.arCube || ''}<span class="js-arkit-label">ARKit かべ</span></button>`
-      : '';
+    const watchPickerHtml = CLOCK_MODELS.map((m) => `
+      <button type="button" class="ar-picker-card ${this.selectedWatchId === m.id ? 'is-active' : ''}" data-watch-id="${m.id}">
+        <span class="ar-picker-thumb">${m.thumbSvg}</span>
+        <span>${m.name}</span>
+      </button>
+    `).join('');
 
     this.mountEl.innerHTML = `
       <div class="ar-root">
@@ -458,6 +516,9 @@ export default class ArClockLabGame {
           <button type="button" class="ar-pill js-hold-btn" style="display:none;">
             <span class="js-hold-label">とめて くみたて</span>
           </button>
+          <button type="button" class="ar-pill js-explode-btn" style="display:none;">
+            <span class="js-explode-label">なかみ みる</span>
+          </button>
           <div class="ar-status-pill js-hint">かべを うつして かけよう！</div>
         </div>
 
@@ -472,20 +533,22 @@ export default class ArClockLabGame {
             <span>かべに かける！</span>
           </button>
           <div class="ar-tray js-tray" style="display:none;">${trayHtml}</div>
+          <div class="ar-picker js-picker">
+            ${gearPickerHtml}
+            ${watchPickerHtml}
+          </div>
           <div class="ar-row">
             <button type="button" class="ar-size-btn js-scale-down" aria-label="ちいさく">${UI_ICONS.minus || ''}</button>
             <button type="button" class="ar-size-btn js-scale-up" aria-label="おおきく">${UI_ICONS.plus || ''}</button>
-            ${themeChips}
             <button type="button" class="ar-chip js-replace-btn" style="display:none;">かけなおす</button>
             <button type="button" class="ar-chip js-reset-btn" style="display:none;">もういちど</button>
-            ${arkitBtnHtml}
           </div>
         </div>
 
         <div class="ar-start-overlay js-start-overlay">
           <div class="ar-start-card">
-            <h2 class="ar-start-title">AR かべかけ はぐるまどけい</h2>
-            <p class="ar-start-desc">おへやの かべに 立体（りったい）とけいを かけて、<br/>はぐるまと ぜんまいを うごかそう！</p>
+            <h2 class="ar-start-title">AR かべかけ とけい</h2>
+            <p class="ar-start-desc">おへやの かべに 好きな 立体（りったい）とけいを かけて、<br/>はぐるまや なかみを うごかそう！</p>
             <button type="button" class="ar-start-btn js-start-ar">
               ${UI_ICONS.camera || ''}
               <span>ARを はじめる</span>
@@ -526,20 +589,21 @@ export default class ArClockLabGame {
       camLabel: r.querySelector('.js-cam-label'),
       holdBtn: r.querySelector('.js-hold-btn'),
       holdLabel: r.querySelector('.js-hold-label'),
+      explodeBtn: r.querySelector('.js-explode-btn'),
+      explodeLabel: r.querySelector('.js-explode-label'),
       hint: r.querySelector('.js-hint'),
       guide: r.querySelector('.js-guide'),
       guideIcon: r.querySelector('.js-guide-icon'),
       placeBtn: r.querySelector('.js-place-btn'),
       tray: r.querySelector('.js-tray'),
+      picker: r.querySelector('.js-picker'),
       replaceBtn: r.querySelector('.js-replace-btn'),
-      resetBtn: r.querySelector('.js-reset-btn'),
-      arkitBtn: r.querySelector('.js-arkit-btn'),
-      arkitLabel: r.querySelector('.js-arkit-label')
+      resetBtn: r.querySelector('.js-reset-btn')
     };
   }
 
   bindEvents() {
-    const { root, stage, camBtn, holdBtn, placeBtn, replaceBtn, resetBtn, arkitBtn } = this.els;
+    const { root, stage, camBtn, holdBtn, explodeBtn, placeBtn, replaceBtn, resetBtn } = this.els;
 
     root.querySelector('.js-start-ar').addEventListener('click', () => {
       this.sound.unlock();
@@ -573,6 +637,13 @@ export default class ArClockLabGame {
       this.sound.unlock();
       this.sound.playMetalClick();
       this.setHoldMode(!this.isHoldMode);
+    });
+
+    explodeBtn.addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playMetalClick();
+      this.wmExploded = !this.wmExploded;
+      this.syncUI();
     });
 
     placeBtn.addEventListener('click', () => {
@@ -609,46 +680,35 @@ export default class ArClockLabGame {
       this.adjustScale(0.12);
     });
 
-    root.querySelectorAll('.ar-chip[data-theme-idx]').forEach((btn) => {
-      btn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
+    this.els.picker.querySelectorAll('[data-theme-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
         const idx = Number(btn.getAttribute('data-theme-idx'));
-        if (idx === this.themeIndex) return;
+        if (!this.selectedWatchId && idx === this.themeIndex) return;
+        this.selectedWatchId = null;
+        this.wmExploded = false;
         this.themeIndex = idx;
         this.sound.playPageTurn(1);
         this.app.setGameBackground(this.theme.fallbackBg);
         this.els.backdrop.style.backgroundColor = this.theme.fallbackBg;
         if (this.scene3d) this.scene3d.rebuildClock(this.theme, this.placed);
         this.refreshTray();
-        root.querySelectorAll('.ar-chip[data-theme-idx]').forEach((b) => {
-          b.classList.toggle('is-active', Number(b.getAttribute('data-theme-idx')) === idx);
-        });
+        this._syncPickerActive();
+        this.syncUI();
       });
     });
 
-    if (arkitBtn) {
-      arkitBtn.addEventListener('click', async () => {
-        if (this.exportingUsdz) return;
-        this.sound.unlock();
-        this.sound.playMetalClick();
-        this.exportingUsdz = true;
-        if (this.els.arkitLabel) this.els.arkitLabel.textContent = 'じゅんび...';
-        try {
-          await launchArQuickLookClock({
-            theme: this.theme,
-            placed: this.placed,
-            hourAngle: this.hourAngle,
-            minuteAngle: this.minuteAngle,
-            baseAngle: this.baseAngle
-          });
-        } catch (_) {
-          this.sound.playGentleNudge();
-        } finally {
-          this.exportingUsdz = false;
-          if (this.els.arkitLabel) this.els.arkitLabel.textContent = 'ARKit かべ';
-        }
+    this.els.picker.querySelectorAll('[data-watch-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const watchId = btn.getAttribute('data-watch-id');
+        if (!watchId || this.selectedWatchId === watchId) return;
+        this.selectedWatchId = watchId;
+        this.wmExploded = false;
+        this.sound.playMenuSelect();
+        if (this.scene3d) this.scene3d.buildWatchMakerModel(watchId);
+        this._syncPickerActive();
+        this.syncUI();
       });
-    }
+    });
 
     this._bindTrayItems();
 
@@ -764,8 +824,21 @@ export default class ArClockLabGame {
     this.syncUI();
   }
 
+  _syncPickerActive() {
+    if (!this.els.picker) return;
+    this.els.picker.querySelectorAll('[data-theme-idx]').forEach((b) => {
+      const idx = Number(b.getAttribute('data-theme-idx'));
+      b.classList.toggle('is-active', !this.selectedWatchId && idx === this.themeIndex);
+    });
+    this.els.picker.querySelectorAll('[data-watch-id]').forEach((b) => {
+      b.classList.toggle('is-active', b.getAttribute('data-watch-id') === this.selectedWatchId);
+    });
+  }
+
   syncUI() {
     if (!this.els.video) return;
+    const isWatchMaker = Boolean(this.selectedWatchId);
+
     this.els.video.classList.toggle('is-active', this.cameraActive);
     this.els.backdrop.classList.toggle('is-hidden', this.cameraActive);
     this.els.camBtn.classList.toggle('is-on', this.cameraActive);
@@ -775,15 +848,25 @@ export default class ArClockLabGame {
     const showHold = this.cameraActive && this.isPlacedOnWall;
     this.els.holdBtn.style.display = showHold ? 'inline-flex' : 'none';
     this.els.holdBtn.classList.toggle('is-hold', this.isHoldMode);
-    this.els.holdLabel.textContent = this.isHoldMode ? 'ライブに もどす' : 'とめて くみたて';
+    this.els.holdLabel.textContent = this.isHoldMode
+      ? 'ライブに もどす'
+      : (isWatchMaker ? 'とめて まわす' : 'とめて くみたて');
+
+    const showExplode = isWatchMaker && this.isPlacedOnWall;
+    this.els.explodeBtn.style.display = showExplode ? 'inline-flex' : 'none';
+    this.els.explodeBtn.classList.toggle('is-hold', this.wmExploded);
+    this.els.explodeLabel.textContent = this.wmExploded ? 'もとにもどす' : 'なかみ みる';
 
     this.els.placeBtn.style.display = this.isPlacedOnWall ? 'none' : 'inline-flex';
-    this.els.tray.style.display = (this.isPlacedOnWall && !this.allGearsPlaced) ? 'flex' : 'none';
+    this.els.tray.style.display = (!isWatchMaker && this.isPlacedOnWall && !this.allGearsPlaced) ? 'flex' : 'none';
     this.els.replaceBtn.style.display = (this.isPlacedOnWall && this.cameraActive) ? 'inline-flex' : 'none';
-    this.els.resetBtn.style.display = (this.isPlacedOnWall && this.allGearsPlaced) ? 'inline-flex' : 'none';
+    this.els.resetBtn.style.display = (!isWatchMaker && this.isPlacedOnWall && this.allGearsPlaced) ? 'inline-flex' : 'none';
 
     if (!this.isPlacedOnWall) {
       this.els.hint.textContent = 'かべに むけて「かべに かける！」をおしてね';
+    } else if (isWatchMaker) {
+      const m = this.selectedWatchModel;
+      this.els.hint.textContent = m ? `${m.name} を かざっているよ！` : 'とけいを かざっているよ！';
     } else if (!this.allGearsPlaced) {
       const n = GEAR_SLOTS.filter((s) => this.placed[s.id]).length;
       this.els.hint.textContent = `はぐるまを はめよう！ (${n}/4)`;
@@ -816,7 +899,7 @@ export default class ArClockLabGame {
       return;
     }
 
-    if (this.scene3d) {
+    if (this.scene3d && !this.selectedWatchId) {
       const hit = this.scene3d.hitTest(e.clientX, e.clientY);
       if (hit === 'wind-key') {
         e.preventDefault();
@@ -845,7 +928,7 @@ export default class ArClockLabGame {
       }
     }
 
-    // In fallback or hold mode, allow gentle 3D tilt inspection by dragging empty space
+    // In fallback or hold mode, allow 3D tilt/spin inspection by dragging empty space
     if (!this.cameraActive || this.isHoldMode) {
       e.preventDefault();
       this.draggingOrbit = {
@@ -904,8 +987,14 @@ export default class ArClockLabGame {
       const dy = e.clientY - this.draggingOrbit.lastY;
       this.draggingOrbit.lastX = e.clientX;
       this.draggingOrbit.lastY = e.clientY;
-      this.scene3d.viewYaw = Math.max(-0.85, Math.min(0.85, this.scene3d.viewYaw + dx * 0.008));
-      this.scene3d.viewPitch = Math.max(-0.55, Math.min(0.55, this.scene3d.viewPitch + dy * 0.006));
+      if (this.selectedWatchId) {
+        // Full 360-degree spin so kids can inspect back suction cup & exposed movement box!
+        this.scene3d.viewYaw += dx * 0.011;
+        this.scene3d.viewPitch = Math.max(-0.95, Math.min(0.95, this.scene3d.viewPitch + dy * 0.008));
+      } else {
+        this.scene3d.viewYaw = Math.max(-0.85, Math.min(0.85, this.scene3d.viewYaw + dx * 0.008));
+        this.scene3d.viewPitch = Math.max(-0.55, Math.min(0.55, this.scene3d.viewPitch + dy * 0.006));
+      }
     }
   }
 
@@ -1054,7 +1143,9 @@ export default class ArClockLabGame {
           pendulumAngle: swing,
           windKeyAngle: this.windKeyAngle,
           cuckooLift,
-          timeSec: this.timeSec
+          timeSec: this.timeSec,
+          dt,
+          wmExploded: this.wmExploded
         });
         this._syncGuide(guideVisible, guideAngleDeg);
       }
