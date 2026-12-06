@@ -6,9 +6,91 @@ import {
   renderWallClockSvg,
   UI_ICONS
 } from './ar-clock-lab-assets.js';
+import {
+  launchArQuickLookClock,
+  revokeLastUsdzUrl,
+  supportsArQuickLook
+} from './ar-clock-lab-usdz.js';
 
 const STYLE_ID = 'ar-clock-lab-style';
 const POWER_CIRCUMFERENCE = 672;
+const DEG = Math.PI / 180;
+const RAD = 180 / Math.PI;
+const CAMERA_VFOV_RAD = 58 * DEG;
+
+/* ---------- Minimal Quaternion Math for iOS/iPadOS Spatial Anchoring ---------- */
+
+function quatMultiply(a, b) {
+  return [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]
+  ];
+}
+
+function quatInverse(q) {
+  return [-q[0], -q[1], -q[2], q[3]];
+}
+
+function quatNormalize(q) {
+  const len = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+  return [q[0] / len, q[1] / len, q[2] / len, q[3] / len];
+}
+
+function quatNlerp(a, b, t) {
+  let dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+  const sign = dot < 0 ? -1 : 1;
+  return quatNormalize([
+    a[0] + (sign * b[0] - a[0]) * t,
+    a[1] + (sign * b[1] - a[1]) * t,
+    a[2] + (sign * b[2] - a[2]) * t,
+    a[3] + (sign * b[3] - a[3]) * t
+  ]);
+}
+
+function rotateVecByQuat(v, q) {
+  const qv = [v[0], v[1], v[2], 0];
+  const res = quatMultiply(quatMultiply(q, qv), quatInverse(q));
+  return [res[0], res[1], res[2]];
+}
+
+/**
+ * Standard W3C DeviceOrientation (Z-X'-Y'') -> World-space camera quaternion
+ * matching Three.js DeviceOrientationControls for both portrait & landscape iPad.
+ */
+function quatFromDeviceOrientation(alphaDeg, betaDeg, gammaDeg, screenAngleDeg) {
+  const x = betaDeg * DEG;
+  const y = alphaDeg * DEG;
+  const z = -gammaDeg * DEG;
+
+  const c1 = Math.cos(x / 2), s1 = Math.sin(x / 2);
+  const c2 = Math.cos(y / 2), s2 = Math.sin(y / 2);
+  const c3 = Math.cos(z / 2), s3 = Math.sin(z / 2);
+
+  // Intrinsic YXZ Euler -> Quaternion
+  const qEuler = [
+    s1 * c2 * c3 + c1 * s2 * s3,
+    c1 * s2 * c3 - s1 * c2 * s3,
+    c1 * c2 * s3 - s1 * s2 * c3,
+    c1 * c2 * c3 + s1 * s2 * s3
+  ];
+
+  // -90 deg around X (camera looks out the back of the device)
+  const qBack = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+  // Compensate for iPad portrait/landscape screen rotation
+  const halfOrient = -(screenAngleDeg * DEG) / 2;
+  const qScreen = [0, 0, Math.sin(halfOrient), Math.cos(halfOrient)];
+
+  return quatNormalize(quatMultiply(quatMultiply(qEuler, qBack), qScreen));
+}
+
+function getScreenAngle() {
+  if (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number') {
+    return window.screen.orientation.angle;
+  }
+  return typeof window.orientation === 'number' ? window.orientation : 0;
+}
 
 export default class ArClockLabGame {
   constructor(mountEl, app) {
@@ -20,21 +102,38 @@ export default class ArClockLabGame {
     this.placed = { g1: false, g2: false, g3: false, g4: false };
     this.isPinned = false;
     this.celebrated = false;
+    this.started = false;
+    this.hasQuickLook = supportsArQuickLook();
+    this.exportingUsdz = false;
 
-    // AR camera & orientation state
+    // AR camera & spatial anchor state
     this.stream = null;
     this.cameraActive = false;
     this.cameraRequested = false;
-    this.tiltX = 0;
-    this.tiltY = 0;
+    this.gyroActive = false;
+    this.rawCamQuat = null;
+    this.smoothCamQuat = null;
+    this.anchorQuat = null;
+    this.anchorOffsetX = 0;
+    this.anchorOffsetY = 0;
 
-    // Clock position & scale in stage
+    // Clock unpinned screen offset & scale
     this.clockX = 0;
     this.clockY = 0;
     this.clockScale = 1.0;
 
+    // Projected AR spatial transform state
+    this.projX = 0;
+    this.projY = 0;
+    this.projRotX = 0;
+    this.projRotY = 0;
+    this.projRotZ = 0;
+    this.projVisible = true;
+    this.guideAngle = 0;
+    this.guideVisible = false;
+
     // Mechanical simulation state
-    this.springPower = 0; // 0..100
+    this.springPower = 0;
     this.baseAngle = 0;
     this.pendulumPhase = 0;
     this.pendulumAmp = 0;
@@ -54,7 +153,7 @@ export default class ArClockLabGame {
     this.pinchStart = null;
     this.activePointers = new Map();
 
-    // Cached DOM references (never querySelector inside rAF)
+    // Cached DOM references
     this.els = {};
     this._onOrientation = this._handleOrientation.bind(this);
     this._onPointerMove = this._handlePointerMove.bind(this);
@@ -75,13 +174,12 @@ export default class ArClockLabGame {
     this.render();
     this.bindEvents();
     this.startLoop();
-    // Auto-attempt rear AR camera since mount() runs right after menu card tap
-    this.startCamera(false);
   }
 
   unmount() {
     this.stopLoop();
     this.stopCamera();
+    revokeLastUsdzUrl();
     window.removeEventListener('deviceorientation', this._onOrientation);
     window.removeEventListener('pointermove', this._onPointerMove);
     window.removeEventListener('pointerup', this._onPointerUp);
@@ -151,11 +249,80 @@ export default class ArClockLabGame {
       .ar-room-backdrop.is-hidden {
         opacity: 0;
       }
+      .ar-start-overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 45;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        padding: 24px;
+        background: rgba(20, 38, 42, 0.72);
+      }
+      .ar-start-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        max-width: 340px;
+        width: 100%;
+        padding: 28px 24px;
+        border-radius: 32px;
+        background: #FAF3E3;
+        color: #3E261B;
+        text-align: center;
+      }
+      .ar-start-title {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 900;
+      }
+      .ar-start-desc {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 700;
+        line-height: 1.5;
+        color: #5B4336;
+      }
+      .ar-start-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        width: 100%;
+        height: 58px;
+        border: none;
+        border-radius: 999px;
+        background: #34D399;
+        color: #0F3B2E;
+        font-family: inherit;
+        font-size: 19px;
+        font-weight: 900;
+        cursor: pointer;
+        box-shadow: 0 5px 0 #159A6B;
+        transition: transform 0.1s ease;
+      }
+      .ar-start-btn:active {
+        transform: translateY(3px);
+      }
+      .ar-start-subbtn {
+        border: none;
+        background: transparent;
+        color: #6B5344;
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 800;
+        padding: 8px 16px;
+        cursor: pointer;
+      }
+
       .ar-reticle {
         position: absolute;
         inset: 76px 24px 128px;
         pointer-events: none;
-        opacity: 0.32;
+        opacity: 0.34;
         transition: opacity 0.25s ease;
       }
       .ar-reticle.is-pinned {
@@ -209,16 +376,16 @@ export default class ArClockLabGame {
         transform: scale(0.94);
       }
       .ar-pill-btn.is-on {
-        background: rgba(52, 211, 153, 0.88);
+        background: rgba(52, 211, 153, 0.9);
         color: #0F3B2E;
       }
       .ar-pill-btn.is-accent {
-        background: rgba(247, 201, 72, 0.92);
+        background: rgba(247, 201, 72, 0.94);
         color: #4A2C1A;
       }
       .ar-status-pill {
         cursor: default;
-        background: rgba(20, 34, 40, 0.42);
+        background: rgba(20, 34, 40, 0.48);
       }
 
       .ar-stage {
@@ -228,13 +395,15 @@ export default class ArClockLabGame {
         align-items: center;
         justify-content: center;
         z-index: 10;
+        perspective: 900px;
       }
       .ar-clock-wrap {
         position: relative;
         width: min(74vw, 330px);
         max-height: 66vh;
         aspect-ratio: 340 / 450;
-        will-change: transform;
+        will-change: transform, opacity;
+        transform-style: preserve-3d;
         cursor: grab;
       }
       .ar-clock-wrap.is-pinned {
@@ -252,6 +421,29 @@ export default class ArClockLabGame {
       .ar-slot-ring.is-hover {
         stroke-width: 7;
         opacity: 1 !important;
+      }
+
+      .ar-offscreen-guide {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        z-index: 22;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 14px 6px 8px;
+        border-radius: 999px;
+        background: rgba(20, 34, 40, 0.65);
+        color: #FFFFFF;
+        font-size: 14px;
+        font-weight: 800;
+        pointer-events: none;
+        opacity: 0;
+        will-change: transform, opacity;
+      }
+      .ar-guide-icon {
+        display: inline-flex;
+        will-change: transform;
       }
 
       .ar-bottom-dock {
@@ -274,7 +466,7 @@ export default class ArClockLabGame {
         gap: 12px;
         padding: 10px 18px;
         border-radius: 28px;
-        background: rgba(20, 34, 40, 0.45);
+        background: rgba(20, 34, 40, 0.5);
         max-width: 100%;
       }
       .ar-tray-item {
@@ -331,17 +523,24 @@ export default class ArClockLabGame {
         padding: 0 14px;
         border: none;
         border-radius: 999px;
-        background: rgba(255, 255, 255, 0.18);
+        background: rgba(255, 255, 255, 0.2);
         color: #FFFFFF;
         font-family: inherit;
         font-size: 14px;
         font-weight: 800;
         cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
         transition: transform 0.12s ease, background-color 0.2s ease;
       }
       .ar-theme-chip.is-active {
         background: #FFFFFF;
         color: #244A59;
+      }
+      .ar-theme-chip.is-arkit {
+        background: #F7C948;
+        color: #4A2C1A;
       }
       .ar-drag-ghost {
         position: fixed;
@@ -378,6 +577,10 @@ export default class ArClockLabGame {
       </button>
     `).join('');
 
+    const arKitBtnHtml = this.hasQuickLook
+      ? `<button type="button" class="ar-theme-chip is-arkit js-arkit-btn">${UI_ICONS.arCube}<span class="js-arkit-label">ARKit かべにおく</span></button>`
+      : '';
+
     this.mountEl.innerHTML = `
       <div class="ar-clock-root">
         <video class="ar-video-layer" autoplay playsinline muted></video>
@@ -392,20 +595,25 @@ export default class ArClockLabGame {
 
         <div class="ar-top-bar">
           <button type="button" class="ar-pill-btn js-cam-btn">
-            <span class="js-cam-icon">${UI_ICONS.camera}</span>
+            <span class="js-cam-icon">${UI_ICONS.cameraOff}</span>
             <span class="js-cam-label">AR カメラ</span>
           </button>
           <button type="button" class="ar-pill-btn js-pin-btn ${this.isPinned ? 'is-on' : 'is-accent'}">
             ${UI_ICONS.pin}
-            <span class="js-pin-label">${this.isPinned ? 'かべに ピンどめちゅう' : 'かべに ピンどめ'}</span>
+            <span class="js-pin-label">${this.isPinned ? 'かべに こていちゅう' : 'かべに ピンどめ'}</span>
           </button>
-          <div class="ar-status-pill js-hint-text">はぐるまを はめよう！</div>
+          <div class="ar-status-pill js-hint-text">かべを うつして ピンどめしよう！</div>
         </div>
 
-        <div class="ar-stage">
+        <div class="ar-stage js-ar-stage">
           <div class="ar-clock-wrap ${this.isPinned ? 'is-pinned' : ''}">
             ${renderWallClockSvg(theme, this.placed, this.isPinned)}
           </div>
+        </div>
+
+        <div class="ar-offscreen-guide js-guide">
+          <span class="ar-guide-icon js-guide-icon">${UI_ICONS.guideArrow}</span>
+          <span>とけいは こっち</span>
         </div>
 
         <div class="ar-bottom-dock">
@@ -416,7 +624,20 @@ export default class ArClockLabGame {
             <button type="button" class="ar-size-btn js-scale-down" aria-label="ちいさく">${UI_ICONS.minus}</button>
             <button type="button" class="ar-size-btn js-scale-up" aria-label="おおきく">${UI_ICONS.plus}</button>
             ${themeChips}
-            <button type="button" class="ar-theme-chip js-reset-btn" style="display:${this.allGearsPlaced ? 'inline-flex' : 'none'};align-items:center;">もういちど</button>
+            ${arKitBtnHtml}
+            <button type="button" class="ar-theme-chip js-reset-btn" style="display:${this.allGearsPlaced ? 'inline-flex' : 'none'};">もういちど</button>
+          </div>
+        </div>
+
+        <div class="ar-start-overlay js-start-overlay">
+          <div class="ar-start-card">
+            <h2 class="ar-start-title">おへや かべかけ とけい AR</h2>
+            <p class="ar-start-desc">カメラで おへやの かべを うつして、<br/>はぐるまどけいを ピンどめしよう！</p>
+            <button type="button" class="ar-start-btn js-start-ar-btn">
+              ${UI_ICONS.camera}
+              <span>ARを はじめる</span>
+            </button>
+            <button type="button" class="ar-start-subbtn js-start-fallback-btn">カメラなしで あそぶ</button>
           </div>
         </div>
 
@@ -434,9 +655,11 @@ export default class ArClockLabGame {
     const root = this.mountEl.querySelector('.ar-clock-root');
     this.els = {
       root,
+      stage: root.querySelector('.js-ar-stage'),
       video: root.querySelector('.ar-video-layer'),
       backdrop: root.querySelector('.ar-room-backdrop'),
       reticle: root.querySelector('.ar-reticle'),
+      startOverlay: root.querySelector('.js-start-overlay'),
       camBtn: root.querySelector('.js-cam-btn'),
       camIcon: root.querySelector('.js-cam-icon'),
       camLabel: root.querySelector('.js-cam-label'),
@@ -452,8 +675,12 @@ export default class ArClockLabGame {
       handHour: root.querySelector('.ar-hand-hour'),
       handMin: root.querySelector('.ar-hand-min'),
       cuckooBadge: root.querySelector('.ar-cuckoo-badge'),
+      guide: root.querySelector('.js-guide'),
+      guideIcon: root.querySelector('.js-guide-icon'),
       tray: root.querySelector('.js-gear-tray'),
       resetBtn: root.querySelector('.js-reset-btn'),
+      arkitBtn: root.querySelector('.js-arkit-btn'),
+      arkitLabel: root.querySelector('.js-arkit-label'),
       dragGhost: root.querySelector('.js-drag-ghost'),
       rotors: {},
       slotRings: {}
@@ -467,17 +694,33 @@ export default class ArClockLabGame {
   }
 
   bindEvents() {
-    const { root, camBtn, pinBtn, resetBtn } = this.els;
+    const { root, camBtn, pinBtn, resetBtn, arkitBtn } = this.els;
 
-    camBtn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
+    // 1-tap simultaneous permission request (required for iOS/iPadOS DeviceOrientation)
+    root.querySelector('.js-start-ar-btn').addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playMenuSelect();
+      this.started = true;
+      if (this.els.startOverlay) this.els.startOverlay.style.display = 'none';
+      this.requestGyroPermission();
+      this.startCamera(true);
+    });
+
+    root.querySelector('.js-start-fallback-btn').addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playPageTurn(1);
+      this.started = true;
+      if (this.els.startOverlay) this.els.startOverlay.style.display = 'none';
+    });
+
+    camBtn.addEventListener('click', () => {
       this.sound.unlock();
       if (this.cameraActive) {
         this.stopCamera();
         this.sound.playButtonDown('yellow');
       } else {
         this.sound.playButtonDown('yellow');
-        this.requestOrientationPermission();
+        this.requestGyroPermission();
         this.startCamera(true);
       }
     });
@@ -508,6 +751,30 @@ export default class ArClockLabGame {
       });
     });
 
+    if (arkitBtn) {
+      arkitBtn.addEventListener('click', async () => {
+        if (this.exportingUsdz) return;
+        this.sound.unlock();
+        this.sound.playMetalClick();
+        this.exportingUsdz = true;
+        if (this.els.arkitLabel) this.els.arkitLabel.textContent = 'じゅんびちゅう...';
+        try {
+          await launchArQuickLookClock({
+            theme: this.theme,
+            placed: this.placed,
+            hourAngle: this.hourAngle,
+            minuteAngle: this.minuteAngle,
+            baseAngle: this.baseAngle
+          });
+        } catch (_) {
+          this.sound.playGentleNudge();
+        } finally {
+          this.exportingUsdz = false;
+          if (this.els.arkitLabel) this.els.arkitLabel.textContent = 'ARKit かべにおく';
+        }
+      });
+    }
+
     resetBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.sound.playPageTurn(-1);
@@ -522,13 +789,41 @@ export default class ArClockLabGame {
     window.addEventListener('pointermove', this._onPointerMove, { passive: false });
     window.addEventListener('pointerup', this._onPointerUp);
     window.addEventListener('pointercancel', this._onPointerUp);
-    window.addEventListener('deviceorientation', this._onOrientation, { passive: true });
+  }
+
+  requestGyroPermission() {
+    if (this.gyroActive) return;
+    const attach = () => {
+      if (this.gyroActive) return;
+      this.gyroActive = true;
+      window.addEventListener('deviceorientation', this._onOrientation, { passive: true });
+    };
+
+    try {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        DeviceOrientationEvent.requestPermission()
+          .then((res) => {
+            if (res === 'granted') attach();
+          })
+          .catch(() => {});
+      } else if (typeof DeviceOrientationEvent !== 'undefined') {
+        attach();
+      }
+    } catch (_) {}
+  }
+
+  _handleOrientation(e) {
+    if (e.alpha == null || e.beta == null || e.gamma == null) return;
+    const q = quatFromDeviceOrientation(e.alpha, e.beta, e.gamma, getScreenAngle());
+    this.rawCamQuat = q;
+    if (!this.smoothCamQuat) {
+      this.smoothCamQuat = q;
+    }
   }
 
   bindClockAndTrayEvents() {
     const { root, clockWrap } = this.els;
 
-    // Tray gear drag start
     root.querySelectorAll('.ar-tray-item').forEach((item) => {
       item.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -538,11 +833,7 @@ export default class ArClockLabGame {
         if (!gearId || this.placed[gearId]) return;
         const idx = GEAR_SLOTS.findIndex((s) => s.id === gearId);
         const gearDef = this.theme.gearColors[idx];
-        this.draggingGear = {
-          id: gearId,
-          pointerId: e.pointerId,
-          def: gearDef
-        };
+        this.draggingGear = { id: gearId, pointerId: e.pointerId, def: gearDef };
         this.sound.playButtonUp('yellow');
         this.els.dragGhost.innerHTML = `<svg viewBox="-52 -52 104 104" fill="none">${renderGearSvg(gearDef, 0.96)}</svg>`;
         this.els.dragGhost.style.display = 'block';
@@ -550,12 +841,10 @@ export default class ArClockLabGame {
       });
     });
 
-    // Interactive elements inside the clock SVG
     clockWrap.addEventListener('pointerdown', (e) => {
       this.sound.unlock();
       this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-      // 2-finger pinch zoom when unpinned
       if (this.activePointers.size === 2 && !this.isPinned) {
         this.draggingClock = null;
         const pts = Array.from(this.activePointers.values());
@@ -596,7 +885,6 @@ export default class ArClockLabGame {
         }
       }
 
-      // Otherwise drag the clock across the AR wall when unpinned
       if (!this.isPinned) {
         e.preventDefault();
         this.draggingClock = {
@@ -633,7 +921,6 @@ export default class ArClockLabGame {
       btn.classList.toggle('is-active', idx === this.themeIndex);
     });
 
-    // Re-cache SVG child refs and rebind tray drag handlers
     const root = this.els.root;
     this.els.clockSvg = root.querySelector('.ar-clock-svg');
     this.els.wallShadow = root.querySelector('.ar-wall-shadow');
@@ -727,30 +1014,31 @@ export default class ArClockLabGame {
     this.els.camLabel.textContent = this.cameraActive ? 'AR カメラ ON' : 'AR カメラ';
   }
 
-  requestOrientationPermission() {
-    try {
-      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-        DeviceOrientationEvent.requestPermission().catch(() => {});
-      }
-    } catch (_) {}
-  }
-
-  _handleOrientation(e) {
-    if (e.gamma == null || e.beta == null) return;
-    // Gentle clamped wall parallax shadow shift
-    this.tiltX = Math.max(-14, Math.min(14, (e.gamma || 0) * 0.35));
-    this.tiltY = Math.max(-10, Math.min(10, ((e.beta || 45) - 45) * 0.25));
-  }
-
   togglePin() {
     this.isPinned = !this.isPinned;
     this.sound.playMetalClick();
+
+    if (this.isPinned && this.smoothCamQuat) {
+      // Lock the clock to the current real-world wall direction
+      this.anchorQuat = this.smoothCamQuat.slice();
+      this.anchorOffsetX = this.clockX;
+      this.anchorOffsetY = this.clockY;
+    } else if (!this.isPinned) {
+      this.anchorQuat = null;
+      this.projRotX = 0;
+      this.projRotY = 0;
+      this.projRotZ = 0;
+      this.projVisible = true;
+      this.guideVisible = false;
+    }
+
     this.els.clockWrap.classList.toggle('is-pinned', this.isPinned);
     this.els.reticle.classList.toggle('is-pinned', this.isPinned);
     this.els.pinBtn.classList.toggle('is-on', this.isPinned);
     this.els.pinBtn.classList.toggle('is-accent', !this.isPinned);
-    this.els.pinLabel.textContent = this.isPinned ? 'かべに ピンどめちゅう' : 'かべに ピンどめ';
+    this.els.pinLabel.textContent = this.isPinned ? 'かべに こていちゅう' : 'かべに ピンどめ';
     this.refreshClockVisuals();
+    this.applyClockTransform();
   }
 
   adjustScale(delta) {
@@ -759,10 +1047,86 @@ export default class ArClockLabGame {
     this.applyClockTransform();
   }
 
+  updateSpatialProjection() {
+    if (this.rawCamQuat) {
+      this.smoothCamQuat = this.smoothCamQuat
+        ? quatNlerp(this.smoothCamQuat, this.rawCamQuat, 0.28)
+        : this.rawCamQuat.slice();
+    }
+
+    if (!this.isPinned || !this.anchorQuat || !this.smoothCamQuat) {
+      this.projX = this.clockX;
+      this.projY = this.clockY;
+      this.projRotX = 0;
+      this.projRotY = 0;
+      this.projRotZ = 0;
+      this.projVisible = true;
+      this.guideVisible = false;
+      return;
+    }
+
+    // Relative rotation of anchored wall in current camera frame
+    const qRel = quatMultiply(quatInverse(this.smoothCamQuat), this.anchorQuat);
+    const fwd = rotateVecByQuat([0, 0, -1], qRel);
+    const up = rotateVecByQuat([0, 1, 0], qRel);
+
+    const stageH = (this.els.stage && this.els.stage.clientHeight) || window.innerHeight || 768;
+    const stageW = (this.els.stage && this.els.stage.clientWidth) || window.innerWidth || 1024;
+    const focal = stageH / (2 * Math.tan(CAMERA_VFOV_RAD / 2));
+
+    const inFront = fwd[2] < -0.18;
+    if (inFront) {
+      const yaw = Math.atan2(fwd[0], -fwd[2]);
+      const pitch = Math.atan2(fwd[1], -fwd[2]);
+      const px = Math.tan(yaw) * focal + this.anchorOffsetX;
+      const py = -Math.tan(pitch) * focal + this.anchorOffsetY;
+
+      this.projX = px;
+      this.projY = py;
+      this.projRotY = Math.max(-52, Math.min(52, -yaw * RAD));
+      this.projRotX = Math.max(-42, Math.min(42, pitch * RAD));
+      this.projRotZ = Math.atan2(up[0], up[1]) * RAD;
+
+      const marginX = stageW * 0.52;
+      const marginY = stageH * 0.52;
+      this.projVisible = Math.abs(px) < marginX + 160 && Math.abs(py) < marginY + 180;
+      this.guideVisible = Math.abs(px) > marginX || Math.abs(py) > marginY;
+      this.guideAngle = Math.atan2(py, px) * RAD;
+    } else {
+      this.projVisible = false;
+      this.guideVisible = true;
+      this.guideAngle = Math.atan2(-fwd[1], fwd[0]) * RAD;
+    }
+  }
+
   applyClockTransform() {
     if (!this.els.clockWrap) return;
-    this.els.clockWrap.style.transform =
-      `translate3d(${this.clockX.toFixed(1)}px, ${this.clockY.toFixed(1)}px, 0) scale(${this.clockScale.toFixed(3)})`;
+    if (!this.projVisible) {
+      this.els.clockWrap.style.opacity = '0';
+      this.els.clockWrap.style.pointerEvents = 'none';
+    } else {
+      this.els.clockWrap.style.opacity = '1';
+      this.els.clockWrap.style.pointerEvents = 'auto';
+      this.els.clockWrap.style.transform =
+        `translate3d(${this.projX.toFixed(1)}px, ${this.projY.toFixed(1)}px, 0) ` +
+        `rotateZ(${this.projRotZ.toFixed(1)}deg) ` +
+        `rotateY(${this.projRotY.toFixed(1)}deg) ` +
+        `rotateX(${this.projRotX.toFixed(1)}deg) ` +
+        `scale(${this.clockScale.toFixed(3)})`;
+    }
+
+    if (this.els.guide && this.els.guideIcon) {
+      if (this.guideVisible) {
+        const rad = this.guideAngle * DEG;
+        const rx = Math.cos(rad) * 110;
+        const ry = Math.sin(rad) * 80;
+        this.els.guide.style.opacity = '1';
+        this.els.guide.style.transform = `translate3d(calc(-50% + ${rx.toFixed(1)}px), calc(-50% + ${ry.toFixed(1)}px), 0)`;
+        this.els.guideIcon.style.transform = `rotate(${this.guideAngle.toFixed(1)}deg)`;
+      } else {
+        this.els.guide.style.opacity = '0';
+      }
+    }
   }
 
   windMainspring() {
@@ -783,7 +1147,9 @@ export default class ArClockLabGame {
         if (!this.els.root) return;
         showCelebrationOverlay(this.els.root, {
           title: 'はぐるまどけい かんせい！',
-          subtitle: 'おへやの かべで カチコチ うごいたよ！',
+          subtitle: this.hasQuickLook
+            ? 'かべで うごいたよ！「ARKit かべにおく」も ためしてね！'
+            : 'おへやの かべで カチコチ うごいたよ！',
           btnLabel: 'かざって あそぶ',
           sound: this.sound,
           onNext: () => {
@@ -806,13 +1172,15 @@ export default class ArClockLabGame {
 
   updateHintText() {
     if (!this.els.hintText) return;
-    if (!this.allGearsPlaced) {
+    if (!this.isPinned && this.cameraActive) {
+      this.els.hintText.textContent = 'かべに あわせて ピンどめしよう！';
+    } else if (!this.allGearsPlaced) {
       const count = GEAR_SLOTS.filter((s) => this.placed[s.id]).length;
       this.els.hintText.textContent = `はぐるまを はめよう！ (${count}/4)`;
     } else if (this.springPower < 8) {
       this.els.hintText.textContent = 'みぎの ぜんまいカギを まわそう！';
     } else {
-      this.els.hintText.textContent = 'カチコチ うごいているよ！ はりも まわせるよ';
+      this.els.hintText.textContent = 'かべで カチコチ うごいているよ！';
     }
   }
 
@@ -831,7 +1199,6 @@ export default class ArClockLabGame {
       this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     }
 
-    // Pinch zoom
     if (this.pinchStart && this.activePointers.size === 2 && !this.isPinned) {
       e.preventDefault();
       const pts = Array.from(this.activePointers.values());
@@ -842,7 +1209,6 @@ export default class ArClockLabGame {
       return;
     }
 
-    // Dragging a gear from tray
     if (this.draggingGear && this.draggingGear.pointerId === e.pointerId) {
       e.preventDefault();
       this.els.dragGhost.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0) scale(1.08)`;
@@ -855,14 +1221,12 @@ export default class ArClockLabGame {
       return;
     }
 
-    // Dragging clock hands directly
     if (this.draggingHand && this.draggingHand.pointerId === e.pointerId) {
       e.preventDefault();
       this.updateHandFromPointer(e.clientX, e.clientY);
       return;
     }
 
-    // Dragging clock position on the AR wall
     if (this.draggingClock && this.draggingClock.pointerId === e.pointerId) {
       e.preventDefault();
       const dx = e.clientX - this.draggingClock.startX;
@@ -887,7 +1251,7 @@ export default class ArClockLabGame {
       this.els.dragGhost.style.display = 'none';
       this.draggingGear = null;
 
-      if (center && Math.hypot(e.clientX - center.x, e.clientY - center.y) < 86) {
+      if (center && Math.hypot(e.clientX - center.x, e.clientY - center.y) < 88) {
         this.snapGearIn(id, def.size);
       } else {
         this.sound.playGentleNudge();
@@ -920,7 +1284,6 @@ export default class ArClockLabGame {
       this.sound.playSuccessFanfare();
       this.els.tray.style.display = 'none';
       this.els.resetBtn.style.display = 'inline-flex';
-      // Give a gentle initial tick so the child feels the connection immediately
       this.springPower = Math.max(this.springPower, 18);
       this.pendulumAmp = 14;
     }
@@ -933,7 +1296,7 @@ export default class ArClockLabGame {
     const cx = rect.left + (160 / 340) * rect.width;
     const cy = rect.top + (196 / 450) * rect.height;
     const prevMin = this.minuteAngle;
-    let deg = Math.atan2(clientY - cy, clientX - cx) * (180 / Math.PI) + 90;
+    let deg = Math.atan2(clientY - cy, clientX - cx) * RAD + 90;
     if (deg < 0) deg += 360;
 
     let delta = deg - prevMin;
@@ -944,7 +1307,6 @@ export default class ArClockLabGame {
     this.hourAngle = (this.hourAngle + delta / 12 + 360) % 360;
     this.baseAngle += delta * 0.6;
 
-    // Trigger cute cuckoo chime when crossing 12 o'clock
     if ((prevMin > 330 && deg < 30) || (prevMin < 30 && deg > 330)) {
       this.triggerCuckoo();
     }
@@ -959,12 +1321,13 @@ export default class ArClockLabGame {
         return;
       }
       this.rafId = requestAnimationFrame(tick);
-      // Throttle to ~30fps (32ms) per iPad power-saving guidelines
       const dtMs = now - this.lastFrameTime;
       if (dtMs < 32) return;
       this.lastFrameTime = now;
       const dt = Math.min(0.08, dtMs / 1000);
+      this.updateSpatialProjection();
       this.stepSimulation(dt);
+      this.applyClockTransform();
       this.syncVisualState();
     };
     this.rafId = requestAnimationFrame(tick);
@@ -979,7 +1342,7 @@ export default class ArClockLabGame {
 
   stepSimulation(dt) {
     if (this.allGearsPlaced && this.springPower > 0) {
-      const speed = 28 + this.springPower * 0.72; // deg/sec
+      const speed = 28 + this.springPower * 0.72;
       this.baseAngle = (this.baseAngle + speed * dt) % 3600;
       this.minuteAngle = (this.minuteAngle + speed * 0.32 * dt) % 360;
       this.hourAngle = (this.hourAngle + speed * 0.026 * dt) % 360;
@@ -1011,7 +1374,6 @@ export default class ArClockLabGame {
   }
 
   syncVisualState() {
-    // 1. Meshed gear rotation
     GEAR_SLOTS.forEach((slot) => {
       if (!this.placed[slot.id]) return;
       const rotor = this.els.rotors[slot.id];
@@ -1021,13 +1383,11 @@ export default class ArClockLabGame {
       }
     });
 
-    // 2. Pendulum swing
     if (this.els.pendulum) {
       const swing = Math.sin(this.pendulumPhase) * this.pendulumAmp;
       this.els.pendulum.setAttribute('transform', `rotate(${swing.toFixed(1)} 160 290)`);
     }
 
-    // 3. Clock hands
     if (this.els.handHour) {
       this.els.handHour.setAttribute('transform', `translate(160, 196) rotate(${this.hourAngle.toFixed(1)})`);
     }
@@ -1035,7 +1395,6 @@ export default class ArClockLabGame {
       this.els.handMin.setAttribute('transform', `translate(160, 196) rotate(${this.minuteAngle.toFixed(1)})`);
     }
 
-    // 4. Mainspring power ring & wind-up key
     if (this.els.powerArc) {
       const offset = POWER_CIRCUMFERENCE * (1 - this.springPower / 100);
       this.els.powerArc.setAttribute('stroke-dashoffset', offset.toFixed(1));
@@ -1044,12 +1403,12 @@ export default class ArClockLabGame {
       this.els.windKeyHandle.setAttribute('transform', `translate(304, 192) rotate(${this.windKeyAngle})`);
     }
 
-    // 5. Wall parallax shadow shift
     if (this.els.wallShadow) {
-      this.els.wallShadow.setAttribute('transform', `translate(${this.tiltX.toFixed(1)}, ${this.tiltY.toFixed(1)})`);
+      const sx = Math.max(-14, Math.min(14, this.projRotY * 0.25));
+      const sy = Math.max(-10, Math.min(10, this.projRotX * 0.2));
+      this.els.wallShadow.setAttribute('transform', `translate(${sx.toFixed(1)}, ${sy.toFixed(1)})`);
     }
 
-    // 6. Cuckoo badge pop-out
     if (this.els.cuckooBadge) {
       if (this.cuckooTimer > 0) {
         const lift = Math.sin(Math.min(1, this.cuckooTimer) * Math.PI) * 14;
