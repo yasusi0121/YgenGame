@@ -12,10 +12,10 @@ import {
   GEAR_SLOTS,
   renderGearSvg,
   UI_ICONS
-} from './ar-clock-lab-assets.js?v=29.5';
-import { CLOCK_MODELS } from './watch-maker-models.js?v=29.5';
-import { ArSpatialTracker } from './ar-clock-tracker.js?v=29.5';
-import { ArClock3DScene } from './ar-clock-3d.js?v=29.5';
+} from './ar-clock-lab-assets.js?v=29.6';
+import { CLOCK_MODELS } from './watch-maker-models.js?v=29.6';
+import { ArSpatialTracker } from './ar-clock-tracker.js?v=29.6';
+import { ArClock3DScene } from './ar-clock-3d.js?v=29.6';
 
 const STYLE_ID = 'ar-clock-lab-style';
 const DEG = Math.PI / 180;

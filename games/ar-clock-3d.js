@@ -7,8 +7,8 @@
  * - Exact 3D raycasting for touch/drag even when viewing the wall from steep angles
  */
 
-import { GEAR_SLOTS } from './ar-clock-lab-assets.js?v=29.5';
-import { buildWatchMakerClock3D, stepWatchMakerAnim3D } from './watch-maker-3d.js?v=29.5';
+import { GEAR_SLOTS } from './ar-clock-lab-assets.js?v=29.6';
+import { buildWatchMakerClock3D, stepWatchMakerAnim3D } from './watch-maker-3d.js?v=29.6';
 
 const THREE_CDN = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 let cachedThree = null;

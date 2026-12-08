@@ -1239,6 +1239,262 @@ export const CLOCK_MODELS = [
         { id: 'centerCap', label: 'くろキャップ',    ruby: 'はだか仕上げ', kind: 'bare-cap',    x: 280, y: 196, r: 16, thumbBox: '-20 -20 40 40',   req: 'minute', phase: 'face' }
       ];
     }
+  },
+
+  /* =========================================================================
+     14. Black Bold Pop Round Clock — Matte black round frame, charcoal-black
+         dial with subtle inner dotted circle, bold raised white rounded
+         numerals 1-12, and crisp white hands with diamond-tail second hand!
+     ========================================================================= */
+  {
+    id: 'black-bold-clock',
+    name: 'くろ ぽっぷ とけい',
+    mechLabel: 'クォーツ・ポップ',
+    handStyle: 'black-bold-clock',
+    handScale: 0.94,
+    hasSecond: true,
+    animType: 'quartz-step',
+    dialCenter: { x: 280, y: 196, r: 112 },
+    thumbSvg: `
+      <svg viewBox="0 0 64 64" fill="none">
+        <circle cx="32" cy="32" r="26" fill="#18181B" stroke="#09090B" stroke-width="2.5"/>
+        <circle cx="32" cy="32" r="21" fill="#232327"/>
+        <text x="32" y="18.5" text-anchor="middle" font-size="7.5" font-weight="900" fill="#FFFFFF" font-family="'Hiragino Maru Gothic ProN','Arial Rounded MT Bold',sans-serif">12</text>
+        <text x="46.5" y="34.5" text-anchor="middle" font-size="7.5" font-weight="900" fill="#FFFFFF" font-family="'Hiragino Maru Gothic ProN','Arial Rounded MT Bold',sans-serif">3</text>
+        <text x="32" y="50" text-anchor="middle" font-size="7.5" font-weight="900" fill="#FFFFFF" font-family="'Hiragino Maru Gothic ProN','Arial Rounded MT Bold',sans-serif">6</text>
+        <text x="17.5" y="34.5" text-anchor="middle" font-size="7.5" font-weight="900" fill="#FFFFFF" font-family="'Hiragino Maru Gothic ProN','Arial Rounded MT Bold',sans-serif">9</text>
+        <line x1="32" y1="32" x2="26" y2="42" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round"/>
+        <line x1="32" y1="32" x2="20" y2="25" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
+        <line x1="27" y1="31.5" x2="46" y2="33.5" stroke="#FFFFFF" stroke-width="1.2" stroke-linecap="round"/>
+        <circle cx="32" cy="32" r="2.6" fill="#FFFFFF"/>
+      </svg>
+    `,
+    renderCaseBg() {
+      return `
+        <circle cx="280" cy="196" r="134" fill="#18181B" stroke="#09090B" stroke-width="4"/>
+        <circle cx="280" cy="196" r="120" fill="#27272A" stroke="#3F3F46" stroke-width="2"/>
+        <circle cx="280" cy="196" r="113" fill="#18181B"/>
+      `;
+    },
+    renderMovementPlate() {
+      return `
+        <circle cx="280" cy="196" r="108" fill="#27272A" stroke="#52525B" stroke-width="2.5"/>
+        <circle cx="280" cy="196" r="68" fill="none" stroke="#52525B" stroke-width="1.6" stroke-dasharray="5 5"/>
+      `;
+    },
+    renderDialSvg() {
+      let innerDots = '';
+      for (let i = 0; i < 36; i++) {
+        const a = (i * 10 - 90) * Math.PI / 180;
+        innerDots += `<circle cx="${(Math.cos(a) * 44).toFixed(1)}" cy="${(Math.sin(a) * 44).toFixed(1)}" r="1.2" fill="#3F3F46"/>`;
+      }
+      const nums = buildRadialNumbers(
+        0, 0, 84,
+        ['1','2','3','4','5','6','7','8','9','10','11','12'],
+        31, '#FFFFFF', '900',
+        "'Hiragino Maru Gothic ProN', 'Rounded Mplus 1c', 'Arial Rounded MT Bold', sans-serif"
+      );
+      return `
+        <circle cx="0" cy="0" r="111" fill="#1E1E22" stroke="#27272A" stroke-width="2.5"/>
+        ${innerDots}
+        ${nums}
+        <circle cx="0" cy="0" r="6" fill="#FFFFFF"/>
+      `;
+    },
+    renderGlassSvg: () => renderGlassCircle(114, '#3F3F46'),
+    getMechParts() {
+      return [
+        { id: 'battery', label: 'たん3でんち',  ruby: 'AA 1.5V',    kind: 'battery',      x: 244, y: 230, r: 24, thumbBox: '-30 -30 60 60', req: null,      phase: 'mech' },
+        { id: 'quartz',  label: 'クォーツIC',   ruby: 'すいしょう', kind: 'quartz-ic',    x: 242, y: 164, r: 24, thumbBox: '-36 -26 72 52', req: 'battery', phase: 'mech' },
+        { id: 'coil',    label: 'こいる',       ruby: 'モーター',   kind: 'motor-coil',   x: 318, y: 230, r: 24, thumbBox: '-36 -24 72 48', req: 'quartz',  phase: 'mech' },
+        { id: 'center',  label: 'にばんしゃ',   ruby: '二番車',     kind: 'wheel-gold',   x: 280, y: 196, r: 28, thumbBox: '-36 -36 72 72', req: 'coil',    speed: -0.9, phase: 'mech' },
+        { id: 'third',   label: 'さんばんしゃ', ruby: '三番車',     kind: 'wheel-silver', x: 320, y: 166, r: 21, thumbBox: '-28 -28 56 56', req: 'center',  speed: 1.6, phase: 'mech' }
+      ];
+    },
+    getFaceParts(prevReq = null) {
+      return [
+        { id: 'dial',   label: 'くろい もじばん', kind: 'custom-dial',  x: 280, y: 196, r: 112, thumbBox: '-118 -118 236 236', req: prevReq, phase: 'face' },
+        { id: 'hour',   label: 'たんしん',        kind: 'hand-hour',    x: 280, y: 196, r: 36,  thumbBox: '-22 -66 44 80',     req: 'dial',  initAngle: 205, phase: 'face' },
+        { id: 'minute', label: 'ちょうしん',      kind: 'hand-minute',  x: 280, y: 196, r: 46,  thumbBox: '-22 -94 44 108',    req: 'hour',  initAngle: 300, phase: 'face' },
+        { id: 'second', label: 'びょうしん',      kind: 'hand-second',  x: 280, y: 196, r: 48,  thumbBox: '-22 -98 44 126',    req: 'minute', initAngle: 96, phase: 'face' },
+        { id: 'glass',  label: 'がらすカバー',    kind: 'custom-glass', x: 280, y: 196, r: 114, thumbBox: '-120 -120 240 240', req: 'second', phase: 'face' }
+      ];
+    }
+  },
+
+  /* =========================================================================
+     15. White Frame with Black Inner Ring Clock — Chunky matte white round
+         outer bezel, crisp dark-charcoal inner step ring, clean white dial
+         with 5-min block ticks & 1-min hairlines, sleek black 3 hands!
+     ========================================================================= */
+  {
+    id: 'white-ring-clock',
+    name: 'しろ くろふち とけい',
+    mechLabel: 'クォーツ・モダン',
+    handStyle: 'white-ring-clock',
+    handScale: 0.94,
+    hasSecond: true,
+    animType: 'quartz-step',
+    dialCenter: { x: 280, y: 196, r: 108 },
+    thumbSvg: `
+      <svg viewBox="0 0 64 64" fill="none">
+        <circle cx="32" cy="32" r="27" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="2"/>
+        <circle cx="32" cy="32" r="21" fill="#18181B"/>
+        <circle cx="32" cy="32" r="18" fill="#F4F5F7"/>
+        <line x1="32" y1="32" x2="27" y2="41" stroke="#18181B" stroke-width="3" stroke-linecap="round"/>
+        <line x1="32" y1="32" x2="18" y2="32" stroke="#18181B" stroke-width="2.2" stroke-linecap="round"/>
+        <line x1="30" y1="26" x2="36" y2="45" stroke="#18181B" stroke-width="1.1" stroke-linecap="round"/>
+        <circle cx="32" cy="32" r="2.6" fill="#18181B"/>
+      </svg>
+    `,
+    renderCaseBg() {
+      return `
+        <!-- Chunky matte white round outer frame -->
+        <circle cx="280" cy="196" r="142" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="4"/>
+        <!-- Distinct black inner recessed ring -->
+        <circle cx="280" cy="196" r="118" fill="#18181B" stroke="#27272A" stroke-width="2"/>
+        <circle cx="280" cy="196" r="109" fill="#334155"/>
+      `;
+    },
+    renderMovementPlate() {
+      return `
+        <circle cx="280" cy="196" r="105" fill="#E2E8F0" stroke="#94A3B8" stroke-width="2.5"/>
+        <circle cx="280" cy="196" r="66" fill="none" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="5 4"/>
+      `;
+    },
+    renderDialSvg() {
+      let ticks = '';
+      for (let i = 0; i < 60; i++) {
+        const a = (i * 6 - 90) * Math.PI / 180;
+        const cos = Math.cos(a), sin = Math.sin(a);
+        if (i % 5 === 0) {
+          ticks += `<line x1="${(cos * 93).toFixed(1)}" y1="${(sin * 93).toFixed(1)}" x2="${(cos * 101).toFixed(1)}" y2="${(sin * 101).toFixed(1)}" stroke="#18181B" stroke-width="4.2"/>`;
+        } else {
+          ticks += `<line x1="${(cos * 95).toFixed(1)}" y1="${(sin * 95).toFixed(1)}" x2="${(cos * 101).toFixed(1)}" y2="${(sin * 101).toFixed(1)}" stroke="#3F3F46" stroke-width="1.3"/>`;
+        }
+      }
+      const nums = buildRadialNumbers(0, 0, 77, ['1','2','3','4','5','6','7','8','9','10','11','12'], 22, '#18181B', '600', 'sans-serif');
+      return `
+        <circle cx="0" cy="0" r="107" fill="#F4F5F7" stroke="#CBD5E1" stroke-width="2"/>
+        ${ticks}
+        ${nums}
+        <circle cx="0" cy="0" r="6" fill="#18181B"/>
+      `;
+    },
+    renderGlassSvg: () => renderGlassCircle(110, '#27272A'),
+    getMechParts() {
+      return [
+        { id: 'battery', label: 'たん3でんち',  ruby: 'AA 1.5V',    kind: 'battery',      x: 244, y: 228, r: 24, thumbBox: '-30 -30 60 60', req: null,      phase: 'mech' },
+        { id: 'quartz',  label: 'クォーツIC',   ruby: 'すいしょう', kind: 'quartz-ic',    x: 242, y: 164, r: 24, thumbBox: '-36 -26 72 52', req: 'battery', phase: 'mech' },
+        { id: 'coil',    label: 'こいる',       ruby: 'モーター',   kind: 'motor-coil',   x: 316, y: 228, r: 24, thumbBox: '-36 -24 72 48', req: 'quartz',  phase: 'mech' },
+        { id: 'center',  label: 'にばんしゃ',   ruby: '二番車',     kind: 'wheel-gold',   x: 280, y: 196, r: 27, thumbBox: '-36 -36 72 72', req: 'coil',    speed: -0.9, phase: 'mech' },
+        { id: 'third',   label: 'さんばんしゃ', ruby: '三番車',     kind: 'wheel-silver', x: 318, y: 166, r: 20, thumbBox: '-28 -28 56 56', req: 'center',  speed: 1.6, phase: 'mech' }
+      ];
+    },
+    getFaceParts(prevReq = null) {
+      return [
+        { id: 'dial',   label: 'しろい もじばん', kind: 'custom-dial',  x: 280, y: 196, r: 108, thumbBox: '-114 -114 228 228', req: prevReq, phase: 'face' },
+        { id: 'hour',   label: 'たんしん',        kind: 'hand-hour',    x: 280, y: 196, r: 36,  thumbBox: '-22 -66 44 80',     req: 'dial',  initAngle: 202, phase: 'face' },
+        { id: 'minute', label: 'ちょうしん',      kind: 'hand-minute',  x: 280, y: 196, r: 46,  thumbBox: '-22 -96 44 114',    req: 'hour',  initAngle: 268, phase: 'face' },
+        { id: 'second', label: 'びょうしん',      kind: 'hand-second',  x: 280, y: 196, r: 48,  thumbBox: '-22 -100 44 126',   req: 'minute', initAngle: 162, phase: 'face' },
+        { id: 'glass',  label: 'がらすカバー',    kind: 'custom-glass', x: 280, y: 196, r: 110, thumbBox: '-116 -116 232 232', req: 'second', phase: 'face' }
+      ];
+    }
+  },
+
+  /* =========================================================================
+     16. Pastel Pink Square Alarm Clock — Rounded baby-pink square housing,
+         slim black inner rim, blush-cream square dial with gold-brown dot
+         minute track, refined gold-brown numerals, and warm gold hands!
+     ========================================================================= */
+  {
+    id: 'pink-square-alarm',
+    name: 'ぴんく しかく めざまし',
+    mechLabel: 'クォーツ・めざまし',
+    handStyle: 'pink-square-alarm',
+    handScale: 0.90,
+    hasSecond: true,
+    animType: 'quartz-step',
+    dialCenter: { x: 280, y: 196, r: 104 },
+    thumbSvg: `
+      <svg viewBox="0 0 64 64" fill="none">
+        <rect x="8" y="8" width="48" height="48" rx="10" fill="#F5D6E4" stroke="#E2B7CA" stroke-width="2.2"/>
+        <rect x="13" y="13" width="38" height="38" rx="6" fill="#18181B"/>
+        <rect x="15.5" y="15.5" width="33" height="33" rx="4.5" fill="#FCF5F8"/>
+        <circle cx="32" cy="19" r="1.4" fill="#8C7238"/>
+        <circle cx="45" cy="32" r="1.4" fill="#8C7238"/>
+        <circle cx="32" cy="45" r="1.4" fill="#8C7238"/>
+        <circle cx="19" cy="32" r="1.4" fill="#8C7238"/>
+        <line x1="32" y1="32" x2="32" y2="21" stroke="#B58E35" stroke-width="2.6" stroke-linecap="round"/>
+        <line x1="32" y1="32" x2="42" y2="25" stroke="#C29A3C" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="32" cy="32" r="2.8" fill="#DFBE5B"/>
+      </svg>
+    `,
+    renderCaseBg() {
+      return `
+        <!-- Pastel baby-pink rounded square outer housing -->
+        <rect x="148" y="64" width="264" height="264" rx="34" fill="#F5D6E4" stroke="#DBAEC2" stroke-width="4.5"/>
+        <!-- Crisp slim black inner border -->
+        <rect x="166" y="82" width="228" height="228" rx="22" fill="#18181B"/>
+        <rect x="174" y="90" width="212" height="212" rx="16" fill="#27272A"/>
+      `;
+    },
+    renderMovementPlate() {
+      return `
+        <rect x="178" y="94" width="204" height="204" rx="14" fill="#F3E8EE" stroke="#CBD5E1" stroke-width="2.5"/>
+        <circle cx="280" cy="196" r="64" fill="none" stroke="#D1A6BA" stroke-width="1.5" stroke-dasharray="5 4"/>
+      `;
+    },
+    renderDialSvg() {
+      // Square perimeter gold-brown dot track (60 dots along rounded square!)
+      let dots = '';
+      const half = 94;
+      for (let i = 0; i < 60; i++) {
+        const a = (i * 6 - 90) * Math.PI / 180;
+        const cos = Math.cos(a), sin = Math.sin(a);
+        const sc = 1 / Math.max(Math.abs(cos), Math.abs(sin));
+        const x = Math.max(-half, Math.min(half, cos * sc * half));
+        const y = Math.max(-half, Math.min(half, sin * sc * half));
+        const isH = i % 5 === 0;
+        dots += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isH ? 2.8 : 1.3}" fill="#7E6632"/>`;
+      }
+      const nums = ['1','2','3','4','5','6','7','8','9','10','11','12'].map((lbl, i) => {
+        const a = ((i + 1) * 30 - 90) * Math.PI / 180;
+        const cos = Math.cos(a), sin = Math.sin(a);
+        const sc = 1 / Math.pow(Math.pow(Math.abs(cos), 3.6) + Math.pow(Math.abs(sin), 3.6), 1 / 3.6);
+        const x = cos * sc * 75;
+        const y = sin * sc * 75 + 7;
+        return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="20" font-weight="600" fill="#765F2D" font-family="sans-serif">${lbl}</text>`;
+      }).join('');
+
+      return `
+        <rect x="-104" y="-104" width="208" height="208" rx="14" fill="#FCF5F8" stroke="#E5D5DC" stroke-width="2"/>
+        ${dots}
+        ${nums}
+        <!-- Subtle gold alarm-set pointer hand underneath main hands -->
+        <line x1="0" y1="10" x2="-24" y2="-40" stroke="#A6822E" stroke-width="2.6" stroke-linecap="round" opacity="0.82"/>
+        <circle cx="0" cy="0" r="6" fill="#C9A243"/>
+      `;
+    },
+    renderGlassSvg: () => renderGlassSquare(105, '#E5D5DC'),
+    getMechParts() {
+      return [
+        { id: 'battery', label: 'たん3でんち',  ruby: 'AA 1.5V',    kind: 'battery',      x: 244, y: 228, r: 23, thumbBox: '-30 -30 60 60', req: null,      phase: 'mech' },
+        { id: 'quartz',  label: 'クォーツIC',   ruby: 'すいしょう', kind: 'quartz-ic',    x: 244, y: 164, r: 23, thumbBox: '-36 -26 72 52', req: 'battery', phase: 'mech' },
+        { id: 'coil',    label: 'こいる',       ruby: 'モーター',   kind: 'motor-coil',   x: 316, y: 228, r: 23, thumbBox: '-36 -24 72 48', req: 'quartz',  phase: 'mech' },
+        { id: 'center',  label: 'にばんしゃ',   ruby: '二番車',     kind: 'wheel-gold',   x: 280, y: 196, r: 26, thumbBox: '-36 -36 72 72', req: 'coil',    speed: -0.9, phase: 'mech' },
+        { id: 'third',   label: 'さんばんしゃ', ruby: '三番車',     kind: 'wheel-silver', x: 318, y: 166, r: 20, thumbBox: '-28 -28 56 56', req: 'center',  speed: 1.6, phase: 'mech' }
+      ];
+    },
+    getFaceParts(prevReq = null) {
+      return [
+        { id: 'dial',   label: 'しかく もじばん', kind: 'custom-dial',  x: 280, y: 196, r: 104, thumbBox: '-110 -110 220 220', req: prevReq, phase: 'face' },
+        { id: 'hour',   label: 'たんしん',        kind: 'hand-hour',    x: 280, y: 196, r: 34,  thumbBox: '-22 -64 44 76',     req: 'dial',  initAngle: 14,  phase: 'face' },
+        { id: 'minute', label: 'ちょうしん',      kind: 'hand-minute',  x: 280, y: 196, r: 44,  thumbBox: '-22 -90 44 106',    req: 'hour',  initAngle: 358, phase: 'face' },
+        { id: 'second', label: 'びょうしん',      kind: 'hand-second',  x: 280, y: 196, r: 46,  thumbBox: '-22 -92 44 116',    req: 'minute', initAngle: 300, phase: 'face' },
+        { id: 'glass',  label: 'しかく がらす',   kind: 'custom-glass', x: 280, y: 196, r: 105, thumbBox: '-112 -112 224 224', req: 'second', phase: 'face' }
+      ];
+    }
   }
 ];
 

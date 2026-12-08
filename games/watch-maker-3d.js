@@ -310,6 +310,60 @@ function makeDialTexture(THREE, clockId) {
         ctx.fillRect(nx - 2.2, ny - 26, 4.5, 52);
       }
     });
+  } else if (clockId === 'black-bold-clock') {
+    // Matte charcoal-black dial + subtle inner dotted circle + bold white rounded numerals
+    ctx.fillStyle = '#1E1E22'; ctx.fillRect(0, 0, 512, 512);
+    ctx.fillStyle = '#3F3F46';
+    for (let i = 0; i < 36; i++) {
+      const a = (i * 10 - 90) * Math.PI / 180;
+      ctx.beginPath(); ctx.arc(cx + Math.cos(a) * 96, cy + Math.sin(a) * 96, 2.5, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = '#FFFFFF'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = "900 72px 'Hiragino Maru Gothic ProN', 'Rounded Mplus 1c', 'Arial Rounded MT Bold', sans-serif";
+    ['1','2','3','4','5','6','7','8','9','10','11','12'].forEach((n, i) => {
+      const a = ((i + 1) * 30 - 90) * Math.PI / 180;
+      ctx.fillText(n, cx + Math.cos(a) * 190, cy + Math.sin(a) * 190);
+    });
+  } else if (clockId === 'white-ring-clock') {
+    // Clean off-white dial + crisp 5-min bars & 1-min hairlines + clean black numerals
+    ctx.fillStyle = '#F4F5F7'; ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 60; i++) {
+      const a = (i * 6 - 90) * Math.PI / 180;
+      const isH = i % 5 === 0;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * (isH ? 214 : 220), cy + Math.sin(a) * (isH ? 214 : 220));
+      ctx.lineTo(cx + Math.cos(a) * 238, cy + Math.sin(a) * 238);
+      ctx.strokeStyle = isH ? '#18181B' : '#3F3F46';
+      ctx.lineWidth = isH ? 10 : 3;
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#18181B'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '600 50px sans-serif';
+    ['1','2','3','4','5','6','7','8','9','10','11','12'].forEach((n, i) => {
+      const a = ((i + 1) * 30 - 90) * Math.PI / 180;
+      ctx.fillText(n, cx + Math.cos(a) * 174, cy + Math.sin(a) * 174);
+    });
+  } else if (clockId === 'pink-square-alarm') {
+    // Soft blush-cream square dial + gold-brown square dot track + gold-brown numerals
+    ctx.fillStyle = '#FCF5F8'; ctx.fillRect(0, 0, 512, 512);
+    const half = 226;
+    ctx.fillStyle = '#7E6632';
+    for (let i = 0; i < 60; i++) {
+      const a = (i * 6 - 90) * Math.PI / 180;
+      const cos = Math.cos(a), sin = Math.sin(a);
+      const sc = 1 / Math.max(Math.abs(cos), Math.abs(sin));
+      const tx = cx + Math.max(-half, Math.min(half, cos * sc * half));
+      const ty = cy + Math.max(-half, Math.min(half, sin * sc * half));
+      ctx.beginPath(); ctx.arc(tx, ty, i % 5 === 0 ? 6.5 : 3, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = '#765F2D'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '600 46px sans-serif';
+    ['1','2','3','4','5','6','7','8','9','10','11','12'].forEach((n, i) => {
+      const a = ((i + 1) * 30 - 90) * Math.PI / 180;
+      const cos = Math.cos(a), sin = Math.sin(a);
+      const sc = 1 / Math.pow(Math.pow(Math.abs(cos), 3.6) + Math.pow(Math.abs(sin), 3.6), 1 / 3.6);
+      ctx.fillText(n, cx + cos * sc * 180, cy + sin * sc * 180);
+    });
   } else {
     // round-radio: clean white dial
     ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, 512, 512);
@@ -471,6 +525,39 @@ function build3DHands(THREE, parent, radius, clockId) {
     const mBar = new THREE.Mesh(new THREE.BoxGeometry(0.072, radius * 0.88, 0.032), darkMat);
     mBar.position.y = radius * 0.38; minute.add(mBar);
     second.visible = false;
+  } else if (clockId === 'black-bold-clock') {
+    // Crisp white baton hands + white diamond-tail second hand
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: 0.25, metalness: 0.08 });
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.11, radius * 0.60, 0.032), whiteMat);
+    hBar.position.y = radius * 0.24; hour.add(hBar);
+    const mBar = new THREE.Mesh(new THREE.BoxGeometry(0.075, radius * 0.88, 0.032), whiteMat);
+    mBar.position.y = radius * 0.38; minute.add(mBar);
+    const sBar = new THREE.Mesh(new THREE.BoxGeometry(0.022, radius * 1.02, 0.02), whiteMat);
+    sBar.position.y = radius * 0.32;
+    const sTail = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), whiteMat);
+    sTail.scale.set(0.8, 1.3, 0.35);
+    sTail.position.y = -radius * 0.16;
+    second.add(sBar, sTail);
+  } else if (clockId === 'white-ring-clock') {
+    // Matte-black baton hour/minute hands + slim black second hand
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.10, radius * 0.60, 0.03), darkMat);
+    hBar.position.y = radius * 0.24; hour.add(hBar);
+    const mBar = new THREE.Mesh(new THREE.BoxGeometry(0.064, radius * 0.92, 0.03), darkMat);
+    mBar.position.y = radius * 0.36; minute.add(mBar);
+    const sBar = new THREE.Mesh(new THREE.BoxGeometry(0.022, radius * 1.04, 0.02), darkMat);
+    sBar.position.y = radius * 0.30; second.add(sBar);
+  } else if (clockId === 'pink-square-alarm') {
+    // Warm brushed-gold hands + shorter alarm pointer hand
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.09, radius * 0.58, 0.03), goldMat);
+    hBar.position.y = radius * 0.24; hour.add(hBar);
+    const mBar = new THREE.Mesh(new THREE.BoxGeometry(0.064, radius * 0.86, 0.03), goldMat);
+    mBar.position.y = radius * 0.36; minute.add(mBar);
+    const sBar = new THREE.Mesh(new THREE.BoxGeometry(0.022, radius * 0.94, 0.02), goldMat);
+    sBar.position.y = radius * 0.30; second.add(sBar);
+    const alarmBar = new THREE.Mesh(new THREE.BoxGeometry(0.038, radius * 0.48, 0.02), goldMat);
+    alarmBar.position.set(-radius * 0.12, radius * 0.16, 0.03);
+    alarmBar.rotation.z = 0.62;
+    parent.add(alarmBar);
   } else {
     const hMat = darkMat;
     const mMat = darkMat;
@@ -483,9 +570,12 @@ function build3DHands(THREE, parent, radius, clockId) {
     sBar.position.y = radius * 0.3; second.add(sBar);
   }
 
-  const capMat = (clockId === 'bath-clock' || clockId === 'wood-bare-clock')
-    ? darkMat
-    : ((clockId === 'cuckoo-white' || clockId === 'bead-watch') ? silMat : goldMat);
+  const whiteCapMat = new THREE.MeshStandardMaterial({ color: 0xFFFFFF, roughness: 0.24, metalness: 0.08 });
+  const capMat = clockId === 'black-bold-clock'
+    ? whiteCapMat
+    : ((clockId === 'bath-clock' || clockId === 'wood-bare-clock' || clockId === 'white-ring-clock')
+      ? darkMat
+      : ((clockId === 'cuckoo-white' || clockId === 'bead-watch') ? silMat : goldMat));
   const capRadius = clockId === 'wood-bare-clock' ? 0.12 : 0.085;
   const cap = new THREE.Mesh(
     new THREE.CylinderGeometry(capRadius, capRadius, 0.16, 16),
@@ -1483,20 +1573,131 @@ function buildWoodBareClock3D(THREE, root, anim) {
   anim.explodeParts.push({ obj: handsGrp, baseZ: 0.15, expZ: 1.68 });
 }
 
+/** 14. Black Bold Pop Round Clock — Matte black case, charcoal dial, bold white numerals & white hands */
+function buildBlackBoldClock3D(THREE, root, anim) {
+  const blackMat = new THREE.MeshStandardMaterial({ color: 0x18181B, roughness: 0.42, metalness: 0.14 });
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(1.68, 1.64, 0.64, 44), blackMat);
+  drum.rotation.x = Math.PI / 2;
+  const bezel = new THREE.Mesh(new THREE.TorusGeometry(1.58, 0.15, 14, 44), blackMat);
+  bezel.position.z = 0.34;
+  root.add(drum, bezel);
+
+  addInternalGears(THREE, root, anim, 0, 0, 0.08, 1.32);
+
+  const dialMat = new THREE.MeshStandardMaterial({ map: makeDialTexture(THREE, 'black-bold-clock'), roughness: 0.62, transparent: true, opacity: 1 });
+  const dial = new THREE.Mesh(new THREE.CircleGeometry(1.48, 44), dialMat);
+  dial.position.z = 0.35;
+  root.add(dial);
+  anim.explodeParts.push({ obj: dial, baseZ: 0.35, expZ: 1.32, fadeMat: dialMat });
+
+  const handsGrp = new THREE.Group(); handsGrp.position.z = 0.38;
+  root.add(handsGrp);
+  anim.hands = build3DHands(THREE, handsGrp, 1.34, 'black-bold-clock');
+  anim.explodeParts.push({ obj: handsGrp, baseZ: 0.38, expZ: 1.74 });
+
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(1.50, 44),
+    new THREE.MeshStandardMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.16, roughness: 0.06 }));
+  glass.position.z = 0.50;
+  root.add(glass);
+  anim.explodeParts.push({ obj: glass, baseZ: 0.50, expZ: 2.18 });
+}
+
+/** 15. White Frame with Black Inner Ring Clock — Chunky white outer frame + crisp black inner step ring */
+function buildWhiteRingClock3D(THREE, root, anim) {
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xF8FAFC, roughness: 0.38, metalness: 0.05 });
+  const blackMat = new THREE.MeshStandardMaterial({ color: 0x18181B, roughness: 0.44, metalness: 0.12 });
+
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(1.76, 1.72, 0.68, 44), whiteMat);
+  drum.rotation.x = Math.PI / 2;
+  const whiteBezel = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.19, 16, 44), whiteMat);
+  whiteBezel.position.z = 0.34;
+  const blackInnerRing = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.095, 14, 44), blackMat);
+  blackInnerRing.position.z = 0.38;
+  root.add(drum, whiteBezel, blackInnerRing);
+
+  addInternalGears(THREE, root, anim, 0, 0, 0.08, 1.28);
+
+  const dialMat = new THREE.MeshStandardMaterial({ map: makeDialTexture(THREE, 'white-ring-clock'), roughness: 0.64, transparent: true, opacity: 1 });
+  const dial = new THREE.Mesh(new THREE.CircleGeometry(1.38, 44), dialMat);
+  dial.position.z = 0.36;
+  root.add(dial);
+  anim.explodeParts.push({ obj: dial, baseZ: 0.36, expZ: 1.32, fadeMat: dialMat });
+
+  const handsGrp = new THREE.Group(); handsGrp.position.z = 0.39;
+  root.add(handsGrp);
+  anim.hands = build3DHands(THREE, handsGrp, 1.26, 'white-ring-clock');
+  anim.explodeParts.push({ obj: handsGrp, baseZ: 0.39, expZ: 1.74 });
+
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(1.42, 44),
+    new THREE.MeshStandardMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.15, roughness: 0.06 }));
+  glass.position.z = 0.50;
+  root.add(glass);
+  anim.explodeParts.push({ obj: glass, baseZ: 0.50, expZ: 2.18 });
+}
+
+/** 16. Pastel Pink Square Alarm Clock — Rounded baby-pink housing, slim black inner frame, blush dial & gold hands */
+function buildPinkSquareAlarm3D(THREE, root, anim) {
+  const pinkMat = new THREE.MeshStandardMaterial({ color: 0xF5D6E4, roughness: 0.42, metalness: 0.04 });
+  const blackMat = new THREE.MeshStandardMaterial({ color: 0x18181B, roughness: 0.46, metalness: 0.12 });
+
+  const caseGeo = new THREE.ExtrudeGeometry(makeRoundedRectShape(THREE, 2.86, 2.86, 0.36), {
+    depth: 0.88, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.07, bevelSegments: 4
+  });
+  caseGeo.center();
+  const caseMesh = new THREE.Mesh(caseGeo, pinkMat);
+  caseMesh.position.z = -0.16;
+  root.add(caseMesh);
+
+  // Slim black recessed inner frame
+  addBeveledFrame(THREE, root, 2.52, 2.52, 0.11, 0.22, blackMat, 0.32);
+
+  addInternalGears(THREE, root, anim, 0, 0, 0.06, 1.16);
+
+  const dialMat = new THREE.MeshStandardMaterial({ map: makeDialTexture(THREE, 'pink-square-alarm'), roughness: 0.65, transparent: true, opacity: 1 });
+  const dialGeo = new THREE.ShapeGeometry(makeRoundedRectShape(THREE, 2.34, 2.34, 0.14), 12);
+  const posAttr = dialGeo.attributes.position;
+  const uvs = new Float32Array(posAttr.count * 2);
+  for (let i = 0; i < posAttr.count; i++) {
+    uvs[i * 2] = (posAttr.getX(i) + 1.17) / 2.34;
+    uvs[i * 2 + 1] = (posAttr.getY(i) + 1.17) / 2.34;
+  }
+  dialGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  const dial = new THREE.Mesh(dialGeo, dialMat);
+  dial.position.z = 0.34;
+  root.add(dial);
+  anim.explodeParts.push({ obj: dial, baseZ: 0.34, expZ: 1.28, fadeMat: dialMat });
+
+  const handsGrp = new THREE.Group(); handsGrp.position.z = 0.38;
+  root.add(handsGrp);
+  anim.hands = build3DHands(THREE, handsGrp, 1.06, 'pink-square-alarm');
+  anim.explodeParts.push({ obj: handsGrp, baseZ: 0.38, expZ: 1.72 });
+
+  const glass = new THREE.Mesh(
+    new THREE.ShapeGeometry(makeRoundedRectShape(THREE, 2.36, 2.36, 0.14), 12),
+    new THREE.MeshStandardMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.16, roughness: 0.06 })
+  );
+  glass.position.z = 0.48;
+  root.add(glass);
+  anim.explodeParts.push({ obj: glass, baseZ: 0.48, expZ: 2.15 });
+}
+
 const WATCH_MAKER_3D_BUILDERS = {
-  'wood-hygro':      buildWoodHygro3D,
-  'square-brown':    buildSquareBrown3D,
-  'cuckoo-white':    buildCuckooWhite3D,
-  'steampunk-pipe':  buildSteampunk3D,
-  'modern-black':    buildModernBlack3D,
-  'pendulum-clock':  buildPendulumClock3D,
-  'vintage-gold':    buildVintageGold3D,
-  'round-radio':     buildRoundRadio3D,
-  'apple-watch':     buildAppleWatch3D,
-  'bead-watch':      buildBeadWatch3D,
-  'charm-watch':     buildCharmWatch3D,
-  'bath-clock':      buildBathClock3D,
-  'wood-bare-clock': buildWoodBareClock3D
+  'wood-hygro':        buildWoodHygro3D,
+  'square-brown':      buildSquareBrown3D,
+  'cuckoo-white':      buildCuckooWhite3D,
+  'steampunk-pipe':    buildSteampunk3D,
+  'modern-black':      buildModernBlack3D,
+  'pendulum-clock':    buildPendulumClock3D,
+  'vintage-gold':      buildVintageGold3D,
+  'round-radio':       buildRoundRadio3D,
+  'apple-watch':       buildAppleWatch3D,
+  'bead-watch':        buildBeadWatch3D,
+  'charm-watch':       buildCharmWatch3D,
+  'bath-clock':        buildBathClock3D,
+  'wood-bare-clock':   buildWoodBareClock3D,
+  'black-bold-clock':  buildBlackBoldClock3D,
+  'white-ring-clock':  buildWhiteRingClock3D,
+  'pink-square-alarm': buildPinkSquareAlarm3D
 };
 
 /**

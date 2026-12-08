@@ -783,6 +783,62 @@ export function renderClockHandSvg(handStyle, role, scale = 1) {
         <circle cx="0" cy="0" r="7.5" fill="#18181B"/>
       `;
 
+    case 'black-bold-clock': // Crisp white rounded baton hands + white diamond-tail second hand & white cap
+      if (role === 'hour') {
+        return `
+          <rect x="-5.4" y="${(-58 * s).toFixed(1)}" width="10.8" height="${(66 * s).toFixed(1)}" rx="5.4" fill="#FFFFFF"/>
+          <circle cx="0" cy="0" r="8.5" fill="#FFFFFF"/>
+        `;
+      }
+      if (role === 'minute') {
+        return `
+          <rect x="-3.8" y="${(-86 * s).toFixed(1)}" width="7.6" height="${(96 * s).toFixed(1)}" rx="3.8" fill="#FFFFFF"/>
+          <circle cx="0" cy="0" r="7.5" fill="#FFFFFF"/>
+        `;
+      }
+      return `
+        <line x1="0" y1="22" x2="0" y2="${(-92 * s).toFixed(1)}" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round"/>
+        <polygon points="0,25 -4.2,17 0,10 4.2,17" fill="#FFFFFF"/>
+        <circle cx="0" cy="0" r="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.4"/>
+      `;
+
+    case 'white-ring-clock': // Clean matte-black baton hour/minute hands + slim black second hand
+      if (role === 'hour') {
+        return `
+          <rect x="-5" y="${(-60 * s).toFixed(1)}" width="10" height="${(70 * s).toFixed(1)}" rx="5" fill="#18181B"/>
+          <circle cx="0" cy="0" r="8.5" fill="#18181B"/>
+        `;
+      }
+      if (role === 'minute') {
+        return `
+          <rect x="-3.2" y="${(-94 * s).toFixed(1)}" width="6.4" height="${(108 * s).toFixed(1)}" rx="3.2" fill="#18181B"/>
+          <circle cx="0" cy="0" r="7.5" fill="#18181B"/>
+        `;
+      }
+      return `
+        <line x1="0" y1="24" x2="0" y2="${(-98 * s).toFixed(1)}" stroke="#18181B" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="0" cy="0" r="6" fill="#18181B" stroke="#3F3F46" stroke-width="1.4"/>
+      `;
+
+    case 'pink-square-alarm': // Warm brushed-gold baton hands + slim gold second hand & gleaming gold center cap
+      if (role === 'hour') {
+        return `
+          <rect x="-4.4" y="${(-56 * s).toFixed(1)}" width="8.8" height="${(66 * s).toFixed(1)}" rx="3" fill="#B58E35" stroke="#8C6A1F" stroke-width="1.1"/>
+          <circle cx="0" cy="0" r="8" fill="#C9A243"/>
+        `;
+      }
+      if (role === 'minute') {
+        return `
+          <rect x="-3.2" y="${(-84 * s).toFixed(1)}" width="6.4" height="${(96 * s).toFixed(1)}" rx="2.4" fill="#C29A3C" stroke="#8C6A1F" stroke-width="1"/>
+          <circle cx="0" cy="0" r="7" fill="#D4AF4E"/>
+        `;
+      }
+      return `
+        <line x1="0" y1="22" x2="0" y2="${(-88 * s).toFixed(1)}" stroke="#B89134" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="0" cy="0" r="6.5" fill="#DFBE5B" stroke="#8C6A1F" stroke-width="1.6"/>
+        <circle cx="-1.8" cy="-1.8" r="2.2" fill="#FEF9C3"/>
+      `;
+
     case 'round-radio': // Sleek tapered charcoal hands w/ rear counterweights
     default:
       if (role === 'hour') {
